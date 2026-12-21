@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
+import dev.deadbean.mapping.Mappings;
+
 /**
  * Everything belonging to one reverse-engineering job: the opened file, archives inside it, libraries used to
  * resolve references, notes and the full edit history. Safe to use from several threads.
@@ -160,7 +162,7 @@ public final class Workspace {
             if (changes.isEmpty()) {
                 return null;
             }
-            change = new ChangeSet(label, Actor.current(), Instant.now(), changes);
+            change = new ChangeSet(label, Actor.current(), Instant.now(), changes, edit.renames());
             apply(change);
             undo.push(change);
             redo.clear();
@@ -222,6 +224,17 @@ public final class Workspace {
         return new ArrayList<>(redo);
     }
 
+    /** Every rename in effect, from the original names to the current ones. */
+    public Mappings renames() {
+        Mappings all = new Mappings();
+        for (ChangeSet change : history().reversed()) {
+            if (change.renames() != null) {
+                all = all.then(change.renames());
+            }
+        }
+        return all;
+    }
+
     /** Whether there are edits that have not been exported. */
     public synchronized boolean isModified() {
         return undo.peek() != savedAt;
@@ -260,7 +273,8 @@ public final class Workspace {
         listeners.remove(listener);
     }
 
-    void close() {
+    /** Tells listeners that the workspace is no longer needed. {@code DeadBean.close} calls this. */
+    public void close() {
         fire(WorkspaceEvent.Kind.CLOSED, null);
         listeners.clear();
     }

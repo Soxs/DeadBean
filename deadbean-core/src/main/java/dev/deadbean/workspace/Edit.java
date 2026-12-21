@@ -5,13 +5,26 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.deadbean.mapping.Mappings;
+
 /** Collects changes that become visible together, and are undone together. */
 public final class Edit {
     private final Workspace workspace;
     private final Map<Container, Map<String, Entry>> changes = new LinkedHashMap<>();
+    private Mappings renames;
 
     Edit(Workspace workspace) {
         this.workspace = workspace;
+    }
+
+    /** Records which names this edit changes, so that they can be exported as mappings later. */
+    public Edit renames(Mappings mappings) {
+        renames = mappings;
+        return this;
+    }
+
+    Mappings renames() {
+        return renames;
     }
 
     /** Adds or replaces a file. */

@@ -1,0 +1,38 @@
+package @PACKAGE@;
+
+import dev.deadbean.plugin.Command;
+import dev.deadbean.plugin.MenuAction;
+import dev.deadbean.plugin.Plugin;
+import dev.deadbean.plugin.PluginContext;
+import dev.deadbean.plugin.Tool;
+import dev.deadbean.workspace.ClassEntry;
+import dev.deadbean.workspace.Workspace;
+
+/** Adds the same feature in three places: the command line, the workbench and the AI agent tools. */
+public final class @CLASS@ implements Plugin {
+    @Override
+    public void start(PluginContext context) {
+        // deadbean @ID@ (needs an open workspace)
+        context.add(new Command("@ID@", "Lists the largest classes",
+                call -> call.print(largestClasses(call.app().workspace(null), 10))));
+
+        // Plugins menu in the workbench
+        context.add(new MenuAction("Largest classes", MenuAction.Place.MENU,
+                target -> target.showText("Largest classes", largestClasses(target.workspace(), 50))));
+
+        // A tool for AI agents, offered through the MCP server
+        context.add(Tool.named("@TOOL@", "Lists the largest classes of a workspace, with their size in bytes")
+                .number("limit", "How many classes to list; 10 by default", false)
+                .readOnly()
+                .run(call -> largestClasses(call.workspace(), call.number("limit", 10))));
+    }
+
+    static String largestClasses(Workspace workspace, int limit) {
+        StringBuilder text = new StringBuilder();
+        workspace.classes(false).stream()
+                .sorted((a, b) -> Integer.compare(b.bytes().length, a.bytes().length))
+                .limit(limit)
+                .forEach((ClassEntry entry) -> text.append(String.format("%,10d  %s%n", entry.bytes().length, entry.name().replace('/', '.'))));
+        return text.toString();
+    }
+}

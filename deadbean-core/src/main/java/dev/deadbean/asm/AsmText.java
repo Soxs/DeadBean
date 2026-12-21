@@ -58,7 +58,10 @@ final class AsmText {
     static {
         for (int opcode = 0; opcode < Printer.OPCODES.length; opcode++) {
             String name = Printer.OPCODES[opcode];
-            if (!name.isEmpty()) {
+            // Compact encodings such as aload_0 are chosen when the class is written; they are not instructions here.
+            boolean encoding = opcode == 19 || opcode == 20 || opcode >= 26 && opcode <= 45 || opcode >= 59 && opcode <= 78
+                    || opcode == 196 || opcode >= 200;
+            if (!name.isEmpty() && !encoding) {
                 OPCODES.put(name.toLowerCase(), opcode);
             }
         }

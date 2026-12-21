@@ -1,0 +1,10 @@
+{
+  "id": "@ID@",
+  "name": "@NAME@",
+  "version": "1.0.0",
+  "main": "@PACKAGE@.@CLASS@",
+  "api": @API@,
+  "description": "Lists the largest classes of a program",
+  "author": "",
+  "license": "MIT"
+}

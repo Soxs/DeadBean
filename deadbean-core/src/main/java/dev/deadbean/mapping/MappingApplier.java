@@ -327,6 +327,7 @@ public final class MappingApplier {
             return null;
         });
         workspace.edit(label, edit -> {
+            edit.renames(names);
             for (Rewritten change : rewritten) {
                 if (change.before() instanceof ClassEntry type) {
                     edit.replaceClass(change.container(), type, change.after());

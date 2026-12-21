@@ -44,6 +44,15 @@ public final class WorkspaceLoader {
         return new Workspace(primary, embedded);
     }
 
+    /** Opens an archive held in memory. */
+    public Workspace openArchive(String name, byte[] data, Path origin, Work work) throws IOException {
+        List<String> notes = new ArrayList<>();
+        Container primary = new Container(name, name, Container.Role.PRIMARY, origin, null, readArchive(data, notes, work), notes);
+        List<Container> embedded = new ArrayList<>();
+        openNested(primary, embedded, 1, work);
+        return new Workspace(primary, embedded);
+    }
+
     /** Loads a file that only helps to resolve references. */
     public Container openLibrary(Path path, Work work) throws IOException {
         Path file = requireExisting(path);

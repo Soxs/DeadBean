@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -106,6 +107,18 @@ public final class WorkspaceExporter {
             }
         }
         return written;
+    }
+
+    /** Writes entries to an archive exactly as they are. */
+    public static void writeArchive(Collection<Entry> entries, OutputStream target) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(target)) {
+            for (Entry entry : entries) {
+                byte[] content = entry.bytes();
+                zip.putNextEntry(header(entry, content));
+                zip.write(content);
+                zip.closeEntry();
+            }
+        }
     }
 
     private static boolean isTouched(Workspace workspace, Container container, Set<Container> touched) {

@@ -2,11 +2,14 @@ package dev.deadbean.compile;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.StringWriter;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -155,6 +158,77 @@ public final class CompileService {
         } catch (RuntimeException e) {
             // Broken class files on the class path can crash a compiler outright.
             return new Output(Map.of(), List.of(new Diagnostic(Diagnostic.Severity.ERROR, 1, 1, 1, "The compiler crashed: " + e, null)));
+        }
+    }
+
+    /**
+     * Compiles source that uses DeadBean itself, such as scripts and plugins.
+     *
+     * @param sources   source text by class name, with slashes
+     * @param libraries jars to compile against in addition to DeadBean
+     */
+    public Output compileForHost(Map<String, String> sources, List<Path> libraries) {
+        JavaCompiler compiler = compiler();
+        List<String> path = new ArrayList<>(List.of(System.getProperty("java.class.path")));
+        libraries.forEach(library -> path.add(library.toString()));
+        List<String> options = List.of("-g", "-proc:none", "-nowarn", "--release", "21", "-classpath", String.join(File.pathSeparator, path));
+        DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
+        List<JavaFileObject> units = new ArrayList<>();
+        sources.forEach((name, text) -> units.add(new SourceFile(name, text)));
+        try (HostFiles files = new HostFiles(compiler.getStandardFileManager(problems, Locale.ENGLISH, StandardCharsets.UTF_8))) {
+            StringWriter log = new StringWriter();
+            boolean success = Boolean.TRUE.equals(compiler.getTask(log, files, problems, options, null, units).call());
+            List<Diagnostic> diagnostics = new ArrayList<>();
+            problems.getDiagnostics().stream().filter(problem -> problem.getKind() == javax.tools.Diagnostic.Kind.ERROR).forEach(problem -> diagnostics.add(convert(problem)));
+            if (!success && diagnostics.isEmpty()) {
+                diagnostics.add(new Diagnostic(Diagnostic.Severity.ERROR, 1, 1, 1, log.toString().strip(), null));
+            }
+            return new Output(success ? files.results() : Map.of(), diagnostics);
+        } catch (IOException e) {
+            throw new IllegalStateException("Compiling in memory failed", e);
+        }
+    }
+
+    /** Reads the real class path and keeps the results in memory. */
+    private static final class HostFiles extends ForwardingJavaFileManager<JavaFileManager> {
+        private final Map<String, OutputFile> outputs = new TreeMap<>();
+
+        HostFiles(JavaFileManager platform) {
+            super(platform);
+        }
+
+        Map<String, byte[]> results() {
+            Map<String, byte[]> classes = new TreeMap<>();
+            outputs.forEach((name, file) -> classes.put(name, file.bytes.toByteArray()));
+            return classes;
+        }
+
+        @Override
+        public boolean hasLocation(Location location) {
+            return location == StandardLocation.SOURCE_PATH || super.hasLocation(location);
+        }
+
+        @Override
+        public boolean contains(Location location, FileObject file) throws IOException {
+            return location == StandardLocation.SOURCE_PATH ? file instanceof SourceFile : super.contains(location, file);
+        }
+
+        @Override
+        public Iterable<JavaFileObject> list(Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
+            return location == StandardLocation.SOURCE_PATH ? List.of() : super.list(location, packageName, kinds, recurse);
+        }
+
+        @Override
+        public JavaFileObject getJavaFileForInput(Location location, String className, JavaFileObject.Kind kind) throws IOException {
+            return location == StandardLocation.SOURCE_PATH ? null : super.getJavaFileForInput(location, className, kind);
+        }
+
+        @Override
+        public JavaFileObject getJavaFileForOutput(Location location, String className, JavaFileObject.Kind kind, FileObject sibling) {
+            String name = className.replace('.', '/');
+            OutputFile file = new OutputFile(name);
+            outputs.put(name, file);
+            return file;
         }
     }
 
