@@ -64,7 +64,15 @@ jobs:
         run: |
           mv files/jars dist
           sha256sum dist/*
-          awk -v heading="## $VERSION" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          {
+            echo "**Download \`deadbean-$VERSION.jar\`** and start it with a double click, or with \`java -jar deadbean-$VERSION.jar\`. It needs Java 21 or newer."
+            echo "The other two jars are plugins. DeadBean gets them by itself when you install them."
+            echo
+            # Release pages show every line break, so wrapped lines are joined again.
+            awk -v heading="## $VERSION" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md |
+              awk '/^  / { sub(/^ +/, " "); printf "%s", $0; next } { printf "%s%s", (NR > 1 ? "\n" : ""), $0 } END { print "" }'
+          } > notes.md
+          cat notes.md
       # Proves that the files were built here. Anyone can check with: gh attestation verify <file> --repo Soxs/DeadBean
       - uses: actions/attest-build-provenance@v4
         with:
