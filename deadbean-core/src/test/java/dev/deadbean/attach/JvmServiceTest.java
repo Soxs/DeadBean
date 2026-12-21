@@ -9,6 +9,7 @@ import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import dev.deadbean.asm.Assembler;
 import dev.deadbean.support.Sources;
@@ -47,8 +48,10 @@ class JvmServiceTest {
             Assembler.Result edited = Assembler.assemble("static java.lang.String word() {\n ldc \"after\"\n areturn\n}", workspace.find("live/Loop").entry().node(), workspace.hierarchy(), false);
             workspace.edit("patch", edit -> edit.putClass(edited.bytes()));
             assertEquals(Map.of(), service.push(workspace));
+            // Attaching can take a while on a busy machine, and all that time the program keeps printing.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
             String line = output.readLine();
-            for (int i = 0; i < 100 && !line.equals("after"); i++) {
+            while (!line.equals("after") && System.nanoTime() < deadline) {
                 line = output.readLine();
             }
             assertEquals("after", line);
