@@ -62,7 +62,8 @@ class JvmServiceTest {
             workspace.close();
             assertTrue(!service.isConnected(workspace));
         } finally {
-            process.destroyForcibly();
+            // Its files can only be deleted once it has really ended.
+            process.destroyForcibly().waitFor();
         }
     }
 }
