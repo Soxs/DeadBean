@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- **Connecting Claude Code** works when it came with the Claude desktop app, which does not put the `claude` command on the search path
+- **Connecting Claude Desktop** changes the right file on Windows. Newer versions of the app have moved their settings, and DeadBean
+  still wrote to the old place
+
 ## 1.0.0
 
 The first release.

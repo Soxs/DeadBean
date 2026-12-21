@@ -24,6 +24,8 @@ deadbean connect cursor --remove
 | `windsurf` | Windsurf |
 | `zed` | Zed |
 
+The Claude Code that comes with the Claude desktop app works, too. DeadBean finds it there by itself.
+
 DeadBean adds itself to the settings of the application, keeps everything else in there, and leaves a copy of the previous
 version next to the file. Settings it cannot change without losing something, such as files with comments, stay as they are;
 you get the text to add by hand instead.

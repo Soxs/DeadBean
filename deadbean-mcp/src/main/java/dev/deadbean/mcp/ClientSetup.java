@@ -3,19 +3,24 @@ package dev.deadbean.mcp;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -137,7 +142,7 @@ public final class ClientSetup {
         String restart = "Restart it to load DeadBean.";
         return List.of(
                 new Client("claude-code", "Claude Code", home.resolve(".claude.json"), "Start a new session to use it.", Format.CLAUDE_CODE),
-                new Client("claude-desktop", "Claude Desktop", claudeDesktop(data), restart, Format.SERVERS),
+                new Client("claude-desktop", "Claude Desktop", claudeDesktop(), restart, Format.SERVERS),
                 new Client("codex", "Codex", home.resolve(".codex/config.toml"), "Start a new session to use it.", Format.TOML),
                 new Client("cursor", "Cursor", home.resolve(".cursor/mcp.json"), "Cursor asks once whether DeadBean may be used.", Format.SERVERS),
                 new Client("copilot", "GitHub Copilot in VS Code and the terminal", copilot(), restart, Format.COPILOT),
@@ -159,25 +164,42 @@ public final class ClientSetup {
         return mac ? home.resolve("Library/Application Support") : home.resolve(".config");
     }
 
-    private Path claudeDesktop(Path data) {
+    private Path localData() {
+        String folder = environment.get("LOCALAPPDATA");
+        return folder == null ? home.resolve("AppData/Local") : Path.of(folder);
+    }
+
+    /**
+     * Where the Claude desktop app keeps its data, the current place first. On Windows, that depends on the version of
+     * the app and on how it was installed.
+     */
+    private List<Path> claudeData() {
+        List<Path> folders = new ArrayList<>();
         if (windows) {
-            String local = environment.get("LOCALAPPDATA");
-            Path packages = (local == null ? home.resolve("AppData/Local") : Path.of(local)).resolve("Packages");
-            // The version from the Microsoft Store keeps its settings in a folder of its own.
-            if (Files.isDirectory(packages)) {
-                try (DirectoryStream<Path> found = Files.newDirectoryStream(packages, "Claude_*")) {
-                    for (Path folder : found) {
-                        Path settings = folder.resolve("LocalCache/Roaming/Claude");
-                        if (Files.isDirectory(settings)) {
-                            return settings.resolve("claude_desktop_config.json");
-                        }
-                    }
-                } catch (IOException e) {
-                    // The usual place, then.
-                }
+            folders.addAll(matching(localData().resolve("Claude-Data"), "claude_*"));
+            matching(localData().resolve("Packages"), "Claude_*").forEach(app -> folders.add(app.resolve("LocalCache/Roaming/Claude")));
+        }
+        folders.add(applicationData().resolve("Claude"));
+        return folders.stream().filter(Files::isDirectory).toList();
+    }
+
+    /** What a folder contains, the latest change first. Nothing when the folder does not exist or cannot be read. */
+    private static List<Path> matching(Path folder, String glob) {
+        List<Path> found = new ArrayList<>();
+        if (Files.isDirectory(folder)) {
+            try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder, glob)) {
+                entries.forEach(found::add);
+            } catch (IOException | DirectoryIteratorException e) {
+                return List.of();
             }
         }
-        return data.resolve("Claude/claude_desktop_config.json");
+        found.sort(Comparator.comparingLong((Path entry) -> entry.toFile().lastModified()).reversed());
+        return found;
+    }
+
+    private Path claudeDesktop() {
+        List<Path> folders = claudeData();
+        return (folders.isEmpty() ? applicationData().resolve("Claude") : folders.get(0)).resolve("claude_desktop_config.json");
     }
 
     private Path copilot() {
@@ -197,7 +219,7 @@ public final class ClientSetup {
                 return State.AVAILABLE;
             }
         }
-        boolean installed = client.format() == Format.CLAUDE_CODE ? find("claude") != null
+        boolean installed = client.format() == Format.CLAUDE_CODE ? claude() != null
                 : Files.isDirectory(client.file().getParent()) || client.id().equals("copilot") && Files.isDirectory(applicationData().resolve("Code"));
         return installed ? State.AVAILABLE : State.MISSING;
     }
@@ -350,8 +372,47 @@ public final class ClientSetup {
         return Files.isRegularFile(own) ? own : null;
     }
 
+    /** The {@code claude} command, or null. The desktop app has one of its own, which is not on the search path. */
+    Path claude() {
+        Path installed = find("claude");
+        return installed != null ? installed : insideDesktopApp();
+    }
+
+    private Path insideDesktopApp() {
+        List<Path> places = new ArrayList<>(claudeData());
+        // The same app for companies that bring their own provider.
+        places.add((windows ? localData() : applicationData()).resolve("Claude-3p"));
+        for (Path place : places) {
+            // Each version has a folder, and after an update the old one stays for a while. What is in claude-code-vm next
+            // to it only runs in a virtual machine.
+            List<Path> versions = new ArrayList<>(matching(place.resolve("claude-code"), "[0-9]*"));
+            versions.sort(Comparator.comparing((Path folder) -> numbers(folder.getFileName().toString()), Arrays::compare).reversed());
+            for (Path version : versions) {
+                Path program = programIn(version);
+                if (program != null) {
+                    return program;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int[] numbers(String version) {
+        return Pattern.compile("\\d{1,9}").matcher(version).results().mapToInt(number -> Integer.parseInt(number.group())).toArray();
+    }
+
+    /** Directly in the folder, one level below, or in a bundle such as {@code claude.app/Contents/MacOS} on a Mac. */
+    private Path programIn(Path folder) {
+        String name = windows ? "claude.exe" : "claude";
+        try (Stream<Path> files = Files.find(folder, 5, (file, info) -> info.isRegularFile() && info.size() > 0 && file.getFileName().toString().equals(name))) {
+            return files.findFirst().orElse(null);
+        } catch (IOException | UncheckedIOException e) {
+            return null;
+        }
+    }
+
     private Path requireClaude(Client client, Launch launch) throws IOException {
-        Path claude = find("claude");
+        Path claude = claude();
         if (claude == null) {
             throw new IOException("The claude command was not found." + (launch == null ? " Run this where it is available:\n\nclaude mcp remove " + NAME + " --scope user"
                     : " Where it is available, connect it by hand. " + instructions(client, launch)));
