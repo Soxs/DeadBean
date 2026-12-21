@@ -7,7 +7,7 @@
             "author": "DeadBean",
             "version": "1.0.0",
             "api": 1,
-            "url": "https://github.com/Soxs/DeadBean/releases/download/v1.0.0/deadbean-android-1.0.0.jar",
+            "url": "https://github.com/Soxs/DeadBean/releases/download/v1.0.1/deadbean-android-1.0.0.jar",
             "sha256": "41f3cc53080d2b3ad9abb2f5080b3f3aa6905cce03cc544953208542c5479069",
             "homepage": "https://github.com/Soxs/DeadBean/tree/main/plugins/android",
             "tags": [
@@ -23,7 +23,7 @@
             "author": "DeadBean",
             "version": "1.0.0",
             "api": 1,
-            "url": "https://github.com/Soxs/DeadBean/releases/download/v1.0.0/deadbean-secrets-1.0.0.jar",
+            "url": "https://github.com/Soxs/DeadBean/releases/download/v1.0.1/deadbean-secrets-1.0.0.jar",
             "sha256": "f7c90644d4078db60fcd15d803411a7c7387863d950fd1147dc8c20517547b36",
             "homepage": "https://github.com/Soxs/DeadBean/tree/main/plugins/secrets",
             "tags": [
