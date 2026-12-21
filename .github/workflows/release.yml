@@ -42,11 +42,8 @@ jobs:
           path: registry/plugins.json
           if-no-files-found: error
 
-  installers:
-    uses: ./.github/workflows/installers.yml
-
   publish:
-    needs: [build, installers]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -65,14 +62,13 @@ jobs:
           path: files
       - name: Collect the files
         run: |
-          mkdir dist
-          find files -type f ! -path 'files/catalog/*' -exec mv {} dist/ \;
-          (cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          mv files/jars dist
+          sha256sum dist/*
           awk -v heading="## $VERSION" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
       # Proves that the files were built here. Anyone can check with: gh attestation verify <file> --repo Soxs/DeadBean
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-checksums: dist/SHA256SUMS.txt
+          subject-path: dist/*.jar
       - name: Publish the release
         run: gh release create "v$VERSION" dist/* --title "DeadBean $VERSION" --notes-file notes.md --verify-tag
       - name: Update the plugin catalog

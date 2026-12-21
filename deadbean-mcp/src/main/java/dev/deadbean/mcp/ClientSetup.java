@@ -75,12 +75,6 @@ public final class ClientSetup {
         /** The way this process was started. */
         public static Launch current() {
             String java = Path.of(System.getProperty("java.home"), "bin", isWindows() ? "java.exe" : "java").toString();
-            String installed = System.getProperty("jpackage.app-path");
-            if (installed != null) {
-                // On Windows, the program with the window cannot use the terminal, so there is a second one.
-                Path console = Path.of(installed).resolveSibling("deadbean-cli.exe");
-                return new Launch(Files.exists(console) ? console.toString() : installed, List.of("mcp"));
-            }
             try {
                 Path source = Path.of(DeadBean.class.getProtectionDomain().getCodeSource().getLocation().toURI());
                 if (Files.isRegularFile(source) && System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)).length == 1) {

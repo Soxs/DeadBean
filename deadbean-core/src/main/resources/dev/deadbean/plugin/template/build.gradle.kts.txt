@@ -12,7 +12,7 @@ repositories {
     mavenCentral()
     // DeadBean itself comes straight from its releases.
     ivy("https://github.com/Soxs/DeadBean/releases/download") {
-        patternLayout { artifact("v[revision]/[module]-[revision](-[classifier]).[ext]") }
+        patternLayout { artifact("v[revision]/[module]-[revision].[ext]") }
         metadataSources { artifact() }
         content { includeGroup("dev.deadbean") }
     }

@@ -60,5 +60,5 @@ Write tests for what you add, keep to the style of the code around it, and descr
 ## Releasing
 
 1. Raise the version in `gradle.properties`, and describe the changes in `CHANGELOG.md`.
-2. Push a tag such as `v1.1.0`. The release workflow runs the tests, builds the installers for all systems, publishes the release, and
-   updates the plugin catalog.
+2. Push a tag such as `v1.1.0`. The release workflow runs the tests, publishes the jars, and updates the plugin
+   catalog.

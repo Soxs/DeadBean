@@ -7,17 +7,16 @@ Wherever a command takes a class, `Main` is enough when only one class is called
 `"Main.run(int)"` when there are several. The file can be a jar, a class file, a folder or a `.bean` project. No command
 changes the file you give it, and none replaces an existing file without `--force`.
 
-## Where the command is
+## The command
 
-| Installed from | Command |
-|---|---|
-| Windows installer | `%LOCALAPPDATA%\DeadBean\deadbean-cli.exe` |
-| macOS disk image | `/Applications/DeadBean.app/Contents/MacOS/DeadBean` |
-| Linux package | `deadbean` |
-| Zip | `bin/deadbean`, or `bin\deadbean.bat` on Windows |
-| Jar | `java -jar deadbean.jar` |
+DeadBean is a single jar, so `deadbean` stands for `java -jar deadbean.jar` in all examples. You can really write it like that if you
+define the short form once, with the path to where you keep the jar:
 
-To write just `deadbean` on the other systems, too, add the folder to your `PATH` or define an alias.
+| Terminal | Add this line | To this file |
+|---|---|---|
+| PowerShell | `function deadbean { java -jar C:\Tools\deadbean.jar @args }` | The one that `$PROFILE` names |
+| bash | `alias deadbean='java -jar ~/deadbean.jar'` | `~/.bashrc` |
+| zsh, as on macOS | `alias deadbean='java -jar ~/deadbean.jar'` | `~/.zshrc` |
 
 ## Looking
 

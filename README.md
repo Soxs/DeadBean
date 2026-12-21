@@ -63,20 +63,18 @@ Class files up to Java 28 are supported. Every change can be undone, and the ori
 
 ## Install
 
-Get it from the [latest release](https://github.com/Soxs/DeadBean/releases/latest):
+DeadBean is a single file: get `deadbean-<version>.jar` from the [latest release](https://github.com/Soxs/DeadBean/releases/latest).
 
-| System | File |
-|---|---|
-| Windows | `DeadBean-<version>.msi` |
-| macOS | `DeadBean-<version>-arm64.dmg` for Apple silicon, `DeadBean-<version>-x64.dmg` for Intel |
-| Debian, Ubuntu | `deadbean_<version>_amd64.deb` |
-| Any system with Java 21 or newer | `deadbean-<version>.zip` with start scripts, or just `deadbean-<version>.jar` |
+It needs Java 21 or newer, which [Adoptium](https://adoptium.net) has for Windows, macOS and Linux. A plain runtime (JRE) is enough;
+only attaching to running programs takes a JDK. If you have several versions of Java, DeadBean picks one that fits.
 
-The installers bring their own Java. They are not signed, so Windows and macOS warn you before the first start. You can check that a
-file was built from this repository with `gh attestation verify <file> --repo Soxs/DeadBean`.
+A double click opens the workbench. In a terminal, the same jar does everything else:
 
-The jar alone is the whole application. A double click opens the workbench, and `java -jar deadbean-<version>.jar` does everything the
-`deadbean` command does. [Where to find that command](docs/command-line.md#where-the-command-is) depends on what you installed.
+```
+java -jar deadbean.jar --help
+```
+
+The examples below write `deadbean` for `java -jar deadbean.jar`. [This is how you get that short form](docs/command-line.md#the-command).
 
 ## Start
 
@@ -151,7 +149,6 @@ You need a JDK; Gradle downloads version 21 if yours is a different one.
 ```
 ./gradlew build                    # everything, with all tests
 ./gradlew :deadbean-app:shadowJar  # deadbean-app/build/libs/deadbean-1.0.0.jar
-./gradlew :deadbean-app:appImage   # a program with its own Java, for the system you are on
 ```
 
 | Module | Contains |
@@ -161,7 +158,7 @@ You need a JDK; Gradle downloads version 21 if yours is a different one.
 | `deadbean-cli` | The command line |
 | `deadbean-ui` | The workbench |
 | `deadbean-boot` | A launcher that finds a suitable Java, and the agent that runs inside other JVMs |
-| `deadbean-app` | Everything in one jar, start scripts and installers |
+| `deadbean-app` | Everything in one jar |
 
 Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how things are done here.
 

@@ -95,8 +95,7 @@ val release by tasks.registering(Sync::class) {
     group = "distribution"
     description = "Collects the application and the plugins in build/release"
     from(catalogJars)
-    from(project(":deadbean-app").layout.buildDirectory.dir("libs")) { include("deadbean-$version.jar", "deadbean-$version-sources.jar") }
-    from(project(":deadbean-app").layout.buildDirectory.dir("dist"))
+    from(project(":deadbean-app").layout.buildDirectory.dir("libs")) { include("deadbean-$version.jar") }
     into(layout.buildDirectory.dir("release"))
     dependsOn(":deadbean-app:assemble")
 }
