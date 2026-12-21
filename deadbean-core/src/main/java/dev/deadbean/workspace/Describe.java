@@ -2,6 +2,7 @@ package dev.deadbean.workspace;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import dev.deadbean.util.Names;
 import org.objectweb.asm.Opcodes;
@@ -17,6 +18,15 @@ public final class Describe {
         String name = type.getClassName();
         String simple = name.substring(name.lastIndexOf('.') + 1);
         return !full || name.equals("java.lang." + simple) ? simple : name;
+    }
+
+    /** A member as people write it: {@code run(I)V} becomes {@code run(int)}, and field names stay as they are. */
+    public static String member(String id) {
+        int open = id.indexOf('(');
+        if (open < 0) {
+            return id;
+        }
+        return id.substring(0, open) + "(" + String.join(", ", Stream.of(Type.getArgumentTypes(id.substring(open))).map(type -> type(type, true)).toList()) + ")";
     }
 
     private static void flag(List<String> words, int access, int bit, String word) {

@@ -168,7 +168,7 @@ public final class BeanQuery {
         total.incrementAndGet();
         ClassInfo info = subject.facts().info();
         MemberInfo member = subject.member();
-        String text = member == null ? info.kind() + " " + Names.dotted(info.name())
+        String text = member == null ? Names.dotted(info.name())
                 : member.method() ? Disassembler.method(info.name(), member.name(), member.desc()) : Disassembler.field(info.name(), member.name(), member.desc());
         Fact first = evidence.isEmpty() ? null : evidence.get(0);
         if (first != null) {
@@ -176,7 +176,7 @@ public final class BeanQuery {
             text += "   ← " + Names.preview(shown, 3);
         }
         hits.add(new Hit(info.name(), member == null ? null : member.id(), first == null ? -1 : first.instruction(),
-                first == null ? -1 : first.line(), member == null ? "class" : member.method() ? "method" : "field", text));
+                first == null ? -1 : first.line(), member == null ? info.kind() : member.method() ? "method" : "field", text));
     }
 
     // ---- parsing

@@ -553,7 +553,8 @@ public final class MappingFormats {
                 String[] part = line.strip().split(" ");
                 String to = part[part.length - 1];
                 if (!line.startsWith("\t")) {
-                    if (part.length < 2) {
+                    // Only the second version has files with more than two names per class.
+                    if (part.length < 2 || !second && part.length > 2) {
                         throw malformed(i, line);
                     }
                     owner = part[0];

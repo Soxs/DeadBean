@@ -1,6 +1,7 @@
 package dev.deadbean.search;
 
 import dev.deadbean.util.Names;
+import dev.deadbean.workspace.Describe;
 
 /**
  * One search result.
@@ -13,9 +14,9 @@ import dev.deadbean.util.Names;
  * @param text        the match itself, readable on its own
  */
 public record Hit(String className, String member, int instruction, int line, String kind, String text) {
-    /** {@code com.example.Main.run()V} */
+    /** {@code com.example.Main.run(int)} */
     public String location() {
-        return Names.dotted(className) + (member == null ? "" : "." + member);
+        return Names.dotted(className) + (member == null ? "" : "." + Describe.member(member));
     }
 
     @Override

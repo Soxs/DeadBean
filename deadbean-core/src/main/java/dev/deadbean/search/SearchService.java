@@ -1,13 +1,17 @@
 package dev.deadbean.search;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import dev.deadbean.analysis.ClassFacts;
 import dev.deadbean.analysis.ClassFacts.Body;
@@ -36,7 +40,7 @@ public final class SearchService {
         public static final Scope ALL = new Scope(null, true);
 
         public List<ClassEntry> classes(Workspace workspace) {
-            List<ClassEntry> classes = workspace.classes(withEmbedded);
+            List<ClassEntry> classes = workspace.classes(withEmbedded).stream().sorted(Comparator.comparing(ClassEntry::name)).toList();
             if (packages == null || packages.isBlank()) {
                 return classes;
             }
@@ -52,6 +56,8 @@ public final class SearchService {
         }
     }
 
+    private static final Pattern NUMBER_RANGE = Pattern.compile("(-?[\\w.]+?)\\s*\\.\\.\\s*(-?[\\w.]+)");
+
     private SearchService() {
     }
 
@@ -63,6 +69,32 @@ public final class SearchService {
         }
         String prefix = pattern.endsWith("/") ? pattern : pattern + "/";
         return name -> name.startsWith(prefix) || name.equals(pattern) || name.startsWith(pattern + "$");
+    }
+
+    /**
+     * Matches numbers written as {@code 42}, {@code 0xFF}, {@code 3.14} or a range such as {@code 1000..2000}.
+     *
+     * @throws IllegalArgumentException when the text is none of these
+     */
+    public static Predicate<Number> numberFilter(String text) {
+        Matcher range = NUMBER_RANGE.matcher(text.strip());
+        if (range.matches()) {
+            double from = number(range.group(1));
+            double to = number(range.group(2));
+            return number -> number.doubleValue() >= from && number.doubleValue() <= to;
+        }
+        double wanted = number(text.strip());
+        // 0xFFFFFFFF also means -1.
+        return number -> number.doubleValue() == wanted || number instanceof Integer value && wanted == (value & 0xFFFFFFFFL);
+    }
+
+    private static double number(String text) {
+        String plain = text.replace("_", "").toLowerCase(Locale.ROOT);
+        try {
+            return plain.matches("-?0x[0-9a-f]+l?") ? Long.decode(plain.replaceFirst("l$", "")) : Double.parseDouble(plain.replaceFirst("[lfd]$", ""));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("'" + text + "' is not a number. Write 42, 0xFF or a range such as 1000..2000");
+        }
     }
 
     private static Results facts(Workspace workspace, Scope scope, int limit, Work work, BiFunction<ClassFacts, Body, Predicate<Fact>> filter) {

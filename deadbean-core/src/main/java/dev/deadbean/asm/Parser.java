@@ -1281,7 +1281,9 @@ final class Parser {
                     nextSlot = Math.max(nextSlot, slot + size(base));
                     return new VarInsnNode(base, slot);
                 }
-                throw error(token, "Unknown instruction '" + name + "'", suggest(name, AsmText.OPCODES.keySet()));
+                List<String> all = new ArrayList<>(AsmText.OPCODES.keySet());
+                all.add("push");
+                throw error(token, "Unknown instruction '" + name + "'", suggest(name, all));
             }
             int opcode = known;
             return switch (opcode) {

@@ -107,9 +107,9 @@ class ToolsTest {
         assertContains(client.call("search", "text", "3", "in", "numbers"), "com.example.Secrets", "com.example.Main");
         assertContains(client.call("search", "text", "nowhere to be found"), "Nothing found");
         assertContains(client.fail("search", "text", "(", "match", "regex"), "Bad regular expression");
-        assertContains(client.call("query", "query", "methods where calls ~ 'reveal'"), "isValid()Z");
+        assertContains(client.call("query", "query", "methods where calls ~ 'reveal'"), "isValid() : boolean");
         assertContains(client.fail("query", "query", "methods where cals ~ 'reveal'"), "did you mean calls?", "\n                  ^");
-        assertContains(client.call("usages", "class", "License", "member", "isValid"), "com.example.Main", "main([Ljava/lang/String;)V", "run()V");
+        assertContains(client.call("usages", "class", "License", "member", "isValid"), "com.example.Main", "main(String[])", "run()");
         assertContains(client.call("usages", "class", "License"), "com.example.Main");
         assertContains(client.call("usages", "class", "Main", "member", "total"), "## total(II)I", "## total(Ljava/util/List;)I");
         assertContains(client.call("call_graph", "class", "Secrets", "member", "reveal"), "com.example.License.isValid", "com.example.Main.run", "com.example.Main.main");

@@ -155,13 +155,13 @@ public final class Reports {
             text.append("\nMethods\n");
             // Obfuscators like methods that differ in nothing but the return type.
             Map<String, Integer> alike = new LinkedHashMap<>();
-            info.methods().forEach(method -> alike.merge(parameters(method), 1, Integer::sum));
+            info.methods().stream().filter(method -> !method.isSynthetic()).forEach(method -> alike.merge(parameters(method), 1, Integer::sum));
             for (MemberInfo method : info.methods()) {
                 text.append("  ").append(Describe.declaration(info, method, true));
                 if (method.codeLength() > 0) {
                     text.append("  // ").append(count(method.codeLength(), "byte", "bytes"));
                 }
-                if (alike.get(parameters(method)) > 1) {
+                if (alike.getOrDefault(parameters(method), 0) > 1) {
                     text.append(", ").append(method.id());
                 }
                 text.append('\n');
@@ -269,12 +269,21 @@ public final class Reports {
                 : count(results.total(), "match", "matches")).append('\n');
         String group = null;
         for (Hit hit : results.hits()) {
+            String type = hit.kind().equals("text") ? hit.className() : Names.dotted(hit.className());
+            if (hit.member() == null && hit.text().startsWith(type)) {
+                // The class itself was found.
+                text.append(type).append("  ").append(hit.kind()).append(hit.text().substring(type.length())).append('\n');
+                group = hit.className();
+                continue;
+            }
             if (!hit.className().equals(group)) {
                 group = hit.className();
-                text.append(hit.kind().equals("text") ? group : Names.dotted(group)).append('\n');
+                text.append(type).append('\n');
             }
-            text.append("  ").append(hit.member() == null ? "" : hit.member() + "  ").append(hit.line() > 0 ? "line " + hit.line() + "  " : "")
-                    .append(hit.kind()).append("  ").append(hit.text()).append('\n');
+            boolean declaration = hit.kind().equals("method") || hit.kind().equals("field");
+            text.append("  ").append(hit.member() == null || declaration ? "" : Describe.member(hit.member()) + "  ")
+                    .append(hit.line() > 0 && !declaration ? "line " + hit.line() + "  " : "").append(hit.kind()).append("  ")
+                    .append(declaration && hit.text().startsWith(type + ".") ? hit.text().substring(type.length() + 1) : hit.text()).append('\n');
         }
         return text.toString();
     }

@@ -12,7 +12,7 @@ import dev.deadbean.workspace.Workspace;
 public final class @CLASS@ implements Plugin {
     @Override
     public void start(PluginContext context) {
-        // deadbean @ID@ (needs an open workspace)
+        // deadbean @ID@ --file app.jar
         context.add(new Command("@ID@", "Lists the largest classes",
                 call -> call.print(largestClasses(call.app().workspace(null), 10))));
 

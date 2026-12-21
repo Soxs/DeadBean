@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import dev.deadbean.Reports;
 import dev.deadbean.analysis.CallGraph;
@@ -28,7 +26,6 @@ import dev.deadbean.workspace.Workspace;
 final class SearchTools {
     private static final String LIMIT = "Most results to show; 100 by default";
     private static final String PACKAGE = "Only look in this package, class, or pattern such as com.example.**";
-    private static final Pattern NUMBER_RANGE = Pattern.compile("(-?[\\w.]+)\\s*\\.\\.\\s*(-?[\\w.]+)");
 
     /** A call graph takes a while to build and is asked for repeatedly. */
     private record CachedGraph(long version, CallGraph graph) {
@@ -89,7 +86,7 @@ final class SearchTools {
         TextMatch match = TextMatch.parse(call.text("match", "contains"));
         String in = call.text("in", null);
         if ("numbers".equals(in)) {
-            return Reports.hits(SearchService.numbers(workspace, numbers(text), scope, limit, call.work()));
+            return Reports.hits(SearchService.numbers(workspace, SearchService.numberFilter(text), scope, limit, call.work()));
         }
         Predicate<String> filter = match.compile(text, call.flag("case_sensitive", false));
         if (in != null) {
@@ -112,29 +109,6 @@ final class SearchTools {
             case "references" -> SearchService.references(workspace, filter, scope, limit, work);
             default -> SearchService.files(workspace, filter, true, limit, work);
         };
-    }
-
-    /** {@code 42}, {@code 0xFF}, {@code 3.14} or {@code 1000..2000} */
-    static Predicate<Number> numbers(String text) {
-        Matcher range = NUMBER_RANGE.matcher(text.strip());
-        if (range.matches()) {
-            double from = number(range.group(1));
-            double to = number(range.group(2));
-            return number -> number.doubleValue() >= from && number.doubleValue() <= to;
-        }
-        double wanted = number(text.strip());
-        return number -> number.doubleValue() == wanted
-                // 0xFFFFFFFF also means -1.
-                || number instanceof Integer value && wanted == (value & 0xFFFFFFFFL);
-    }
-
-    private static double number(String text) {
-        try {
-            String plain = text.replace("_", "").replaceFirst("(?i)(?<!0x[0-9a-f]{0,16})[lfd]$", "");
-            return plain.toLowerCase().matches("-?0x[0-9a-f]+") ? Long.decode(plain) : Double.parseDouble(plain);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("'" + text + "' is not a number. Write 42, 0xFF or a range such as 1000..2000");
-        }
     }
 
     private static Object query(Tool.Call call) {
