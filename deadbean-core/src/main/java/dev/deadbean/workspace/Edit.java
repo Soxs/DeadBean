@@ -47,7 +47,12 @@ public final class Edit {
     public Edit replaceClass(Container container, ClassEntry existing, byte[] bytes) {
         ClassEntry fresh = ClassEntry.of(existing.path(), bytes, existing.meta());
         if (!fresh.name().equals(existing.name())) {
-            remove(container, existing.path());
+            requireEditable(container);
+            // When classes trade names, the old place may already hold its new occupant.
+            Map<String, Entry> paths = changes.computeIfAbsent(container, k -> new LinkedHashMap<>());
+            if (!paths.containsKey(existing.path())) {
+                paths.put(existing.path(), null);
+            }
             fresh = fresh.withPath(existing.prefix() + fresh.name() + ".class");
         }
         return put(container, fresh);

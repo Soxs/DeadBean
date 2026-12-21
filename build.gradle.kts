@@ -33,6 +33,8 @@ subprojects {
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
         maxHeapSize = "2g"
+        // Test classes spread over a few JVMs, without taking over the whole machine.
+        maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
         systemProperty("junit.jupiter.execution.parallel.enabled", "true")
         systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
         systemProperty("junit.jupiter.execution.parallel.config.strategy", "dynamic")
