@@ -43,6 +43,7 @@ public final class TransformContext {
     public Emulator emulator() {
         if (emulator == null) {
             emulator = new Emulator(workspace, new Emulator.Limits(2_000_000, 200, 16_000_000, 3_000));
+            emulator.setImaginaryComputer(false);
         }
         return emulator;
     }

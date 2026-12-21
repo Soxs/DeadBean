@@ -395,13 +395,13 @@ public final class Reports {
         if (outcome.returned()) {
             text.append(desc.endsWith(")V") ? "It finished" : "It returned " + Values.describe(Values.present(outcome.value(), desc), limit));
         } else if (outcome.exception() != null) {
-            text.append("It threw ").append(thrown(outcome.exception(), limit));
+            text.append("It threw ").append(thrown(outcome.exception(), limit)).append(outcome.origin() == null ? "" : " (in " + outcome.origin() + ")");
         } else {
             text.append("It was stopped: ").append(outcome.problem());
         }
         text.append("\nInstructions: ").append(number(outcome.instructions())).append('\n');
         if (!outcome.output().isEmpty()) {
-            text.append("\nPrinted:\n").append(outcome.output().replace("\r\n", "\n").stripTrailing()).append('\n');
+            text.append("\nPrinted:\n").append(outcome.output().stripTrailing()).append('\n');
         }
         if (!outcome.trace().isEmpty()) {
             text.append("\nTrace:\n").append(String.join("\n", outcome.trace())).append('\n');

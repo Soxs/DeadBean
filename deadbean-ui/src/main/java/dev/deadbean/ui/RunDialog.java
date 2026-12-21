@@ -82,7 +82,7 @@ final class RunDialog {
             arguments.add(text);
             field(form, row++, (i < names.size() ? names.get(i) : "Argument " + (i + 1)), text);
         }
-        field(form, row, "Trace instructions", trace);
+        field(form, row, "Trace instructions", Swing.row(trace));
         output.setEditable(false);
         output.setFont(Themes.code());
         output.setLineWrap(true);
@@ -98,7 +98,6 @@ final class RunDialog {
         scroll.setPreferredSize(new Dimension(620, 200));
         content.add(scroll, BorderLayout.CENTER);
         JButton run = Swing.button("Run", this::run);
-        run.setIcon(Icons.RUN);
         content.add(Swing.buttons(null, run, Swing.button("Close", dialog::dispose)), BorderLayout.PAGE_END);
         dialog.setContentPane(content);
         Swing.finish(dialog, run);
@@ -106,6 +105,10 @@ final class RunDialog {
 
     void open() {
         dialog.setVisible(true);
+    }
+
+    JDialog window() {
+        return dialog;
     }
 
     private static GridBagConstraints constraints(int column, int row) {

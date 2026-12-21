@@ -10,6 +10,9 @@ public class EmulationException extends RuntimeException {
     static final class Thrown extends RuntimeException {
         final transient Object value;
 
+        /** The method that let it out first, or null while it is still inside. */
+        String origin;
+
         Thrown(Object value) {
             super(null, null, false, false);
             this.value = value;

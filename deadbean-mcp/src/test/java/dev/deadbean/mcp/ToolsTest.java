@@ -130,7 +130,7 @@ class ToolsTest {
         assertContains(client.call("decompile", "class", "License", "member", "answer"), "42");
         assertContains(client.call("compare"), "~ com.example.License", "+ answer()I", "~ isValid()Z");
         assertContains(client.call("compare", "class", "License"), "@@", "return true;", "-");
-        assertContains(client.call("history"), "1. Edit com.example.License.isValid()Z  (agent", "2. Add to com.example.License");
+        assertContains(client.call("history"), "1. Edit com.example.License.isValid()  (agent", "2. Add to com.example.License");
 
         Path saved = folder.resolve("out/changed.jar");
         assertContains(client.call("save", "path", saved.toString()), "Saved");
@@ -138,9 +138,9 @@ class ToolsTest {
         assertContains(client.fail("save", "path", saved.toString()), "already exists", "overwrite=true");
         client.call("save", "path", saved.toString(), "overwrite", true);
 
-        assertContains(client.call("history", "action", "undo", "steps", 5), "Undone: Add to com.example.License; Edit com.example.License.isValid()Z");
+        assertContains(client.call("history", "action", "undo", "steps", 5), "Undone: Add to com.example.License; Edit com.example.License.isValid()");
         assertContains(client.call("compare"), "No differences");
-        assertContains(client.call("history", "action", "redo"), "Applied again: Edit com.example.License.isValid()Z");
+        assertContains(client.call("history", "action", "redo"), "Applied again: Edit com.example.License.isValid()");
         assertContains(client.fail("close_workspace", "workspace", handle), "unsaved changes", "discard_changes=true");
         client.call("close_workspace", "workspace", handle, "discard_changes", true);
         assertContains(client.fail("overview"), "Nothing is open");
@@ -238,10 +238,10 @@ class ToolsTest {
         assertContains(client.call("write_file", "path", "new.bin", "base64", "AQID"), "Added new.bin, 3 bytes");
         assertContains(client.fail("write_file", "path", "x"), "either as text or as base64");
         assertContains(client.call("delete", "path", "icon.bin"), "Deleted icon.bin");
-        assertContains(client.call("delete", "class", "Main", "member", "total(int, int)"), "Deleted com.example.Main.total(II)I");
+        assertContains(client.call("delete", "class", "Main", "member", "total(int, int)"), "Deleted com.example.Main.total(int, int)");
         assertContains(client.call("delete", "class", "Secrets"), "Deleted com.example.Secrets");
         assertContains(client.call("compare"), "- com.example.Secrets", "- total(II)I", "+ new.bin", "- icon.bin", "~ config/app.properties");
-        assertContains(client.call("note", "class", "License", "member", "isValid", "text", "The only check"), "Noted on com.example.License.isValid()Z");
+        assertContains(client.call("note", "class", "License", "member", "isValid", "text", "The only check"), "Noted on com.example.License.isValid()");
         assertContains(client.call("decompile", "class", "License", "member", "isValid"), "// Your note: The only check");
         assertContains(client.call("note"), "com.example.License.isValid()Z", "The only check");
         assertContains(client.call("note", "class", "License", "member", "isValid", "text", ""), "Deleted the note");

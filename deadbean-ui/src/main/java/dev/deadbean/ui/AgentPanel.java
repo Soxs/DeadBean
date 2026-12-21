@@ -72,6 +72,9 @@ final class AgentPanel extends JPanel implements McpServer.CallListener {
         add(top, BorderLayout.PAGE_START);
         JTable table = new JTable(model);
         table.setFillsViewportHeight(true);
+        if (table.getTableHeader().getDefaultRenderer() instanceof DefaultTableCellRenderer header) {
+            header.setHorizontalAlignment(JLabel.LEADING);
+        }
         table.getColumnModel().getColumn(0).setPreferredWidth(80);
         table.getColumnModel().getColumn(1).setPreferredWidth(140);
         table.getColumnModel().getColumn(2).setPreferredWidth(620);

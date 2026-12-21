@@ -3,6 +3,7 @@ package dev.deadbean.ui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
@@ -19,6 +20,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JToggleButton;
 import javax.swing.ListSelectionModel;
 
+import dev.deadbean.Reports;
 import dev.deadbean.analysis.Compare;
 import dev.deadbean.asm.Disassembler;
 import dev.deadbean.decompile.DecompileService;
@@ -103,8 +105,8 @@ final class CompareEditor extends JPanel implements Editor {
             model.clear();
             difference.classes().forEach(type -> model.addElement(new Item(type.name(), type.status(), true, type.members().size())));
             difference.files().forEach((path, status) -> model.addElement(new Item(path, status, false, 0)));
-            summary.setText(difference.isEmpty() ? "No differences" : difference.classes().size() + (difference.classes().size() == 1 ? " class" : " classes")
-                    + (difference.files().isEmpty() ? "" : " and " + difference.files().size() + " other files") + " differ");
+            summary.setText(difference.isEmpty() ? "No differences" : Reports.count(difference.classes().size(), "class", "classes")
+                    + (difference.files().isEmpty() ? "" : " and " + Reports.count(difference.files().size(), "other file", "other files")) + (model.size() == 1 ? " differs" : " differ"));
             if (!model.isEmpty()) {
                 list.setSelectedIndex(0);
             }
@@ -144,7 +146,7 @@ final class CompareEditor extends JPanel implements Editor {
     }
 
     List<String> names() {
-        return java.util.Collections.list(model.elements()).stream().map(Item::name).toList();
+        return Collections.list(model.elements()).stream().map(Item::name).toList();
     }
 
     @Override

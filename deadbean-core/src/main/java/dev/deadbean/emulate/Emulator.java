@@ -73,10 +73,11 @@ public final class Emulator {
      * @param value        what it returned; null for void methods
      * @param exception    what it threw, or null
      * @param problem      why the emulator stopped it, or null
+     * @param origin       the method in which the exception was thrown, or null
      * @param output       text printed to System.out and System.err
      * @param trace        executed instructions, when tracing was on
      */
-    public record Outcome(Object value, Object exception, String problem, long instructions, String output, List<String> trace) {
+    public record Outcome(Object value, Object exception, String problem, String origin, long instructions, String output, List<String> trace) {
         public boolean returned() {
             return exception == null && problem == null;
         }
@@ -194,6 +195,12 @@ public final class Emulator {
 
     private static final Object SECOND_HALF = new Object();
     private static final Object NOT_HANDLED = new Object();
+    /** An ordinary computer that does not exist. Programs often ask, and must not learn anything about the real one. */
+    private static final Map<String, String> PROPERTIES = Map.ofEntries(Map.entry("java.version", "21.0.1"), Map.entry("java.specification.version", "21"),
+            Map.entry("java.vm.specification.version", "21"), Map.entry("java.class.version", "65.0"), Map.entry("java.vendor", "Unknown"), Map.entry("java.vm.name", "OpenJDK 64-Bit Server VM"),
+            Map.entry("java.home", "/usr/lib/jvm/java"), Map.entry("java.io.tmpdir", "/tmp"), Map.entry("java.class.path", ""), Map.entry("os.name", "Linux"), Map.entry("os.arch", "amd64"),
+            Map.entry("os.version", "6.1"), Map.entry("file.separator", "/"), Map.entry("path.separator", ":"), Map.entry("line.separator", "\n"), Map.entry("file.encoding", "UTF-8"),
+            Map.entry("user.name", "user"), Map.entry("user.home", "/home/user"), Map.entry("user.dir", "/home/user"), Map.entry("user.language", "en"));
     private static final String ENUM_NAME = "java/lang/Enum.name";
     private static final String ENUM_ORDINAL = "java/lang/Enum.ordinal";
     private static final int OUTPUT_LIMIT = 1 << 20;
@@ -217,6 +224,7 @@ public final class Emulator {
     };
     private final List<String> trace = new ArrayList<>();
     private int traceLimit;
+    private boolean imaginaryComputer = true;
     private long executed;
     private long elements;
     private long deadline;
@@ -225,6 +233,14 @@ public final class Emulator {
         this.workspace = workspace;
         this.hierarchy = workspace.hierarchy();
         this.limits = limits;
+    }
+
+    /**
+     * Whether system properties such as {@code os.name} have made-up values, which is the default, or none at all.
+     * Results that end up in the program should not depend on an invented computer.
+     */
+    public void setImaginaryComputer(boolean on) {
+        imaginaryComputer = on;
     }
 
     /** Records up to this many instructions per call. Zero turns tracing off. */
@@ -257,7 +273,7 @@ public final class Emulator {
     public Outcome construct(String owner, String desc, List<Object> arguments) {
         EmuObject.Instance instance = new EmuObject.Instance(owner);
         Outcome outcome = call(owner, "<init>", desc, instance, arguments);
-        return outcome.returned() ? new Outcome(instance, null, null, outcome.instructions(), outcome.output(), outcome.trace()) : outcome;
+        return outcome.returned() ? new Outcome(instance, null, null, null, outcome.instructions(), outcome.output(), outcome.trace()) : outcome;
     }
 
     /**
@@ -280,18 +296,18 @@ public final class Emulator {
             initialize(owner);
             Object self = isStatic ? null : receiver != null ? receiver : new EmuObject.Instance(owner);
             Object value = run(state.node, method, self, arguments.toArray());
-            return outcome(value, null, null);
+            return outcome(value, null, null, null);
         } catch (EmulationException.Thrown e) {
-            return outcome(null, e.value, null);
+            return outcome(null, e.value, null, e.origin);
         } catch (EmulationException e) {
-            return outcome(null, null, e.getMessage());
+            return outcome(null, null, e.getMessage(), null);
         } catch (StackOverflowError e) {
-            return outcome(null, null, "The code calls itself too deeply");
+            return outcome(null, null, "The code calls itself too deeply", null);
         } catch (OutOfMemoryError e) {
-            return outcome(null, null, "The code used too much memory");
+            return outcome(null, null, "The code used too much memory", null);
         } catch (ClassCastException | IndexOutOfBoundsException | NullPointerException | IllegalArgumentException e) {
             // Only invalid bytecode gets here, for example code that treats a number as an object.
-            return outcome(null, null, "The bytecode is not valid" + where() + ": " + e);
+            return outcome(null, null, "The bytecode is not valid" + where() + ": " + e, null);
         }
     }
 
@@ -337,9 +353,11 @@ public final class Emulator {
         }
     }
 
-    private Outcome outcome(Object value, Object exception, String problem) {
+    private Outcome outcome(Object value, Object exception, String problem, String origin) {
         String text = problem == null ? null : problem + where();
-        return new Outcome(value, exception, text, executed, printed.toString(StandardCharsets.UTF_8), List.copyOf(trace));
+        // Lines end the same way wherever DeadBean runs.
+        String output = printed.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
+        return new Outcome(value, exception, text, origin, executed, output, List.copyOf(trace));
     }
 
     private String where() {
@@ -503,6 +521,10 @@ public final class Emulator {
                 }
                 int handler = findHandler(code, frame.position, e.value);
                 if (handler < 0) {
+                    if (e.origin == null) {
+                        int line = line(frame);
+                        e.origin = Names.dotted(owner.name) + "." + method.name + (line > 0 ? ", line " + line : "");
+                    }
                     frames.pop();
                     throw e;
                 }
@@ -1433,6 +1455,11 @@ public final class Emulator {
 
     // ---- platform methods with an emulated meaning
 
+    private String property(String name, String fallback) {
+        boolean known = imaginaryComputer || name.endsWith(".separator");
+        return known ? PROPERTIES.getOrDefault(name, fallback) : fallback;
+    }
+
     private Object staticIntrinsic(String owner, String name, String desc, Object[] a) {
         switch (owner) {
             case "java/lang/System":
@@ -1445,7 +1472,7 @@ public final class Emulator {
                     case "nanoTime" -> System.nanoTime();
                     case "identityHashCode" -> System.identityHashCode(a[0]);
                     case "lineSeparator" -> "\n";
-                    case "getProperty" -> "line.separator".equals(a[0]) ? "\n" : "file.separator".equals(a[0]) ? "/" : a.length > 1 ? a[1] : null;
+                    case "getProperty" -> property(String.valueOf(a[0]), a.length > 1 ? (String) a[1] : null);
                     case "getenv", "getSecurityManager" -> null;
                     case "gc" -> null;
                     case "exit" -> throw new EmulationException("The code tried to end the program with exit code " + a[0]);

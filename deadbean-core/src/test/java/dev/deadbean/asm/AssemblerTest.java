@@ -193,4 +193,29 @@ class AssemblerTest {
         assertEquals(3, result.errors().get(0).line());
         assertEquals(4, result.errors().get(1).line());
     }
+
+    @Test
+    void leavingOutDebugInformationIsNotAnEdit() {
+        ClassNode original = EMPTY.find("dev/deadbean/samples/Counter").entry().node();
+        String compact = Disassembler.disassemble(original, Disassembler.Options.COMPACT, null).text();
+        assertFalse(compact.contains(".line"));
+        assertFalse(compact.contains("`this`"), "this is an ordinary variable");
+        assertEquals(List.of(), Assembler.assemble(compact, original, EMPTY.hierarchy(), false).changed());
+        Assembler.Result renamed = Assembler.assemble(compact.replaceFirst("class ", "final class "), original, EMPTY.hierarchy(), false);
+        assertEquals(List.of("(class)"), renamed.changed(), () -> renamed.diagnostics().toString());
+        assertEquals("dev/deadbean/samples/Counter", Assembler.declaredClass(compact));
+        assertEquals(null, Assembler.declaredClass("public int x"));
+        assertEquals(null, Assembler.declaredClass("\"unfinished"));
+    }
+
+    @Test
+    void membersLeftOutOfAWholeClassAreRemoved() {
+        Assembler.Result before = Assembler.assemble("public class t.R {\n int a\n int b\n static void c() {\n return\n }\n}", null, EMPTY.hierarchy(), false);
+        Assembler.Result after = Assembler.assemble("public class t.R {\n int a\n}", before.node(), EMPTY.hierarchy(), false);
+        assertEquals(List.of("b", "c()V"), after.changed());
+        assertEquals(1, after.node().fields.size());
+        Assembler.Result added = Assembler.assemble("int d", before.node(), EMPTY.hierarchy(), false);
+        assertEquals(List.of("d"), added.changed());
+        assertEquals(3, added.node().fields.size());
+    }
 }

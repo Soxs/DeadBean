@@ -44,14 +44,15 @@ public final class SourceExporter {
         for (FileEntry file : workspace.primary().files()) {
             files.put(file.path(), file.bytes());
         }
-        Parallel.map(names, work, "Decompiling", name -> {
+        List<Map.Entry<String, String>> sources = Parallel.map(names, work, "Decompiling", name -> {
             try {
                 return Map.entry(name + ".java", decompilers.decompile(workspace, name, engine, work).text());
             } catch (DecompileException e) {
                 problems.add(Names.dotted(name) + ": " + e.getMessage());
                 return null;
             }
-        }).forEach(source -> files.put(source.getKey(), source.getValue().getBytes(StandardCharsets.UTF_8)));
+        });
+        sources.forEach(source -> files.put(source.getKey(), source.getValue().getBytes(StandardCharsets.UTF_8)));
 
         String lower = target.toString().toLowerCase(Locale.ROOT);
         if (lower.endsWith(".zip") || lower.endsWith(".jar")) {
@@ -75,7 +76,7 @@ public final class SourceExporter {
                 Files.write(path, file.getValue());
             }
         }
-        return new Result(target, names.size() - problems.size(), problems.stream().sorted().toList());
+        return new Result(target, sources.size(), problems.stream().sorted().toList());
     }
 
     /** Names in an archive are untrusted: they may point outside the folder, or be impossible on this system. */

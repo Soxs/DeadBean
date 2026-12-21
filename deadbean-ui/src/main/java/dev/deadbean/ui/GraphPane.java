@@ -76,6 +76,8 @@ final class GraphPane extends JComponent {
     private double totalWidth;
     private double totalHeight;
     private boolean fitLater;
+    /** The node to show when not everything fits. */
+    private int center;
     private int selected = -1;
     private Point dragFrom;
     private Consumer<Object> open = value -> { };
@@ -123,7 +125,13 @@ final class GraphPane extends JComponent {
     }
 
     void show(List<Node> newNodes, List<Edge> edges) {
+        show(newNodes, edges, 0);
+    }
+
+    /** @param important the node that must be visible at first, even if others are not */
+    void show(List<Node> newNodes, List<Edge> edges, int important) {
         nodes = newNodes;
+        center = important;
         selected = -1;
         layOut(edges);
         fitLater = true;
@@ -152,8 +160,12 @@ final class GraphPane extends JComponent {
         fitLater = false;
         double all = Math.min((getWidth() - 40) / totalWidth, (getHeight() - 40) / totalHeight);
         zoom = Math.clamp(all, 0.6, 1);
-        offsetX = totalWidth * zoom < getWidth() ? (getWidth() - totalWidth * zoom) / 2 : getWidth() / 2.0 - boxes.get(0).center() * zoom;
-        offsetY = totalHeight * zoom < getHeight() ? Math.max(20, (getHeight() - totalHeight * zoom) / 3) : 20;
+        Box middle = boxes.get(Math.min(center, boxes.size() - 1));
+        offsetX = totalWidth * zoom < getWidth() ? (getWidth() - totalWidth * zoom) / 2 : getWidth() / 2.0 - middle.center() * zoom;
+        // From the top if the node is there, otherwise with the node near the bottom.
+        double top = 20;
+        double bottom = getHeight() - 40 - (middle.y + middle.height) * zoom;
+        offsetY = totalHeight * zoom < getHeight() ? Math.max(20, (getHeight() - totalHeight * zoom) / 3) : Math.min(top, bottom);
         repaint();
     }
 

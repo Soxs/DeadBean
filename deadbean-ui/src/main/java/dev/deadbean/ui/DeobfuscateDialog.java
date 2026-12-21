@@ -58,8 +58,8 @@ final class DeobfuscateDialog extends JDialog {
                     heading.setBorder(BorderFactory.createEmptyBorder(10, 0, 4, 0));
                     list.add(heading);
                 }
-                JCheckBox box = new JCheckBox("<html>" + pass.displayName() + "<br><span style='color:#" + String.format("%06x", Themes.color("muted").getRGB() & 0xFFFFFF) + "'>"
-                        + pass.description() + "</span></html>", pass.recommended() && !off.contains(pass.id()));
+                JCheckBox box = new JCheckBox("<html><body style='width:410px'>" + pass.displayName() + "<br><span style='color:#" + String.format("%06x", Themes.color("muted").getRGB() & 0xFFFFFF) + "'>"
+                        + pass.description() + "</span></body></html>", pass.recommended() && !off.contains(pass.id()));
                 box.setToolTipText(pass.id());
                 box.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 0));
                 passes.put(pass, box);
@@ -76,7 +76,8 @@ final class DeobfuscateDialog extends JDialog {
         content.add(Swing.paragraph("The passes help each other, so they are repeated until nothing changes any more. Code that is fine already stays as it is, and you can undo everything.", 460), BorderLayout.PAGE_START);
         JScrollPane scroll = new JScrollPane(list);
         scroll.getVerticalScrollBar().setUnitIncrement(18);
-        scroll.setPreferredSize(new Dimension(600, 400));
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setPreferredSize(new Dimension(600, 420));
         content.add(scroll, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(8, 0));
         bottom.add(new JLabel("Where"), BorderLayout.WEST);

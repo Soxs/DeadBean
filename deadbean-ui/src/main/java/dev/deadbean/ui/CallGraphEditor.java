@@ -29,7 +29,7 @@ final class CallGraphEditor extends JPanel implements Editor {
     private final CallGraph.Method start;
     private final GraphPane pane = new GraphPane();
     private final JComboBox<String> direction = new JComboBox<>(new String[] {"Who calls it", "What it calls"});
-    private final JSpinner depth = new JSpinner(new SpinnerNumberModel(3, 1, 12, 1));
+    private final JSpinner depth = new JSpinner(new SpinnerNumberModel(2, 1, 12, 1));
 
     CallGraphEditor(Workbench bench, Workspace workspace, String owner, String name, String desc) {
         super(new BorderLayout());

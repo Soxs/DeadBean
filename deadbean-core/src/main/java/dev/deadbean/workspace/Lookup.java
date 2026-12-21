@@ -46,7 +46,7 @@ public final class Lookup {
 
         @Override
         public String toString() {
-            return Names.dotted(type.name()) + (member == null ? "" : "." + member.id());
+            return Names.dotted(type.name()) + (member == null ? "" : "." + Describe.member(member.id()));
         }
     }
 
@@ -243,14 +243,19 @@ public final class Lookup {
             return false;
         }
         String list = written.substring(1, close).strip();
+        // Bytecode knows no generics, and their commas would be in the way.
+        for (String shorter = ""; !shorter.equals(list); ) {
+            shorter = list;
+            list = list.replaceAll("<[^<>]*>", "");
+        }
         String[] names = list.isEmpty() ? new String[0] : list.split("\\s*,\\s*");
         Type[] parameters = Type.getArgumentTypes(desc);
         if (names.length != parameters.length) {
             return false;
         }
         for (int i = 0; i < names.length; i++) {
-            // Listings may show names or generics; only the type counts.
-            String type = names[i].replaceAll("<.*>", "").replace("...", "[]").replaceFirst("\\s+[\\w$]+$", "").strip();
+            // Listings may show parameter names; only the type counts.
+            String type = names[i].replace("...", "[]").replaceFirst("\\s+[\\w$]+$", "").strip();
             if (!isCalled(parameters[i], type)) {
                 return false;
             }
@@ -261,6 +266,7 @@ public final class Lookup {
     private static boolean isCalled(Type type, String written) {
         String name = type.getClassName();
         String wanted = written.replace('/', '.');
-        return name.equals(wanted) || name.replace('$', '.').equals(wanted) || Describe.type(type, false).equals(wanted);
+        String simple = Describe.type(type, false);
+        return name.equals(wanted) || name.replace('$', '.').equals(wanted) || simple.equals(wanted) || simple.substring(simple.lastIndexOf('$') + 1).equals(wanted);
     }
 }
