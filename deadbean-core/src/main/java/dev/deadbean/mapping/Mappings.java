@@ -34,11 +34,14 @@ public final class Mappings {
     private final Map<Member, String> fields = new TreeMap<>();
     private final Map<Member, String> methods = new TreeMap<>();
 
-    /** Accepts names with dots or slashes. A new name without a package keeps the current package. */
+    /** Accepts names with dots or slashes. A short new name keeps the class in its package or enclosing class. */
     public Mappings renameClass(String from, String to) {
         String current = Names.internal(from);
         String target = Names.internal(to);
-        if (target.indexOf('/') < 0 && current.indexOf('/') >= 0) {
+        int dollar = current.lastIndexOf('$');
+        if (target.indexOf('/') < 0 && target.indexOf('$') < 0 && dollar > current.lastIndexOf('/') + 1) {
+            target = current.substring(0, dollar + 1) + target;
+        } else if (target.indexOf('/') < 0 && current.indexOf('/') >= 0) {
             target = Names.packageOf(current) + "/" + target;
         }
         return mapClass(current, target);

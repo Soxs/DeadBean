@@ -127,7 +127,7 @@ public final class SourcePatcher {
         }
         if (target != null) {
             String edited = text.substring(0, target.start()) + member.strip() + text.substring(target.end());
-            return patch(workspace, original, edited, work);
+            return relativeTo(patch(workspace, original, edited, work), edited, target.start(), member);
         }
         if (name != null || container == null) {
             return new Result(Map.of(), Set.of(), List.of(), List.of(new Diagnostic(Diagnostic.Severity.ERROR, 1, 1, 1,
@@ -135,7 +135,19 @@ public final class SourcePatcher {
         }
         int close = text.lastIndexOf('}', container.end() - 1);
         String edited = text.substring(0, close) + "\n" + member.strip() + "\n" + text.substring(close);
-        return patch(workspace, original, edited, work);
+        return relativeTo(patch(workspace, original, edited, work), edited, close + 1, member);
+    }
+
+    /** Makes line numbers count from the member's first line, which is all the caller has seen. */
+    private static Result relativeTo(Result result, String edited, int start, String member) {
+        int before = (int) edited.substring(0, start).chars().filter(c -> c == '\n').count();
+        long length = member.strip().lines().count();
+        List<Diagnostic> moved = result.diagnostics().stream().map(problem -> {
+            int line = problem.line() - before;
+            return line < 1 || line > length ? problem
+                    : new Diagnostic(problem.severity(), line, problem.column(), problem.length(), problem.message(), problem.hint());
+        }).toList();
+        return new Result(result.classes(), result.removed(), result.changed(), moved, result.whole());
     }
 
     /** A class declaration contains the symbol in its header; a member anywhere before its body. */

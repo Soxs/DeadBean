@@ -33,6 +33,11 @@ public sealed interface EmuObject {
             return fields;
         }
 
+        /** The message of an exception, or null. */
+        public String message() {
+            return message;
+        }
+
         @Override
         public String toString() {
             return Names.dotted(type) + "@" + Integer.toHexString(System.identityHashCode(this)) + (message == null ? "" : ": " + message);

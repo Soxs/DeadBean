@@ -1,5 +1,6 @@
 package dev.deadbean.plugin;
 
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,8 +47,23 @@ public record Tool(String name, String title, String description, JsonObject sch
         Object run(Call call) throws Exception;
     }
 
-    /** @param structured data that repeats the text in a form programs can use, or null */
-    public record Result(String text, JsonElement structured) {
+    /**
+     * @param structured data that repeats the text in a form programs can use, or null
+     * @param more       further content blocks as defined by MCP, such as images
+     */
+    public record Result(String text, JsonElement structured, List<JsonObject> more) {
+        public Result(String text, JsonElement structured) {
+            this(text, structured, List.of());
+        }
+
+        /** A picture, with a text that says what it shows. */
+        public static Result image(String text, byte[] data, String mimeType) {
+            JsonObject block = new JsonObject();
+            block.addProperty("type", "image");
+            block.addProperty("data", Base64.getEncoder().encodeToString(data));
+            block.addProperty("mimeType", mimeType);
+            return new Result(text, null, List.of(block));
+        }
     }
 
     /** One invocation. */
@@ -61,6 +77,18 @@ public record Tool(String name, String title, String description, JsonObject sch
 
         /** The workspace named by the {@code workspace} argument, or the active one. */
         Workspace workspace();
+
+        /**
+         * Asks the person for permission, if their client can do that.
+         *
+         * @param argument a true/false argument that gives permission in advance
+         * @throws IllegalArgumentException when permission is refused, or cannot be asked for
+         */
+        default void confirm(String question, String argument) {
+            if (!flag(argument, false)) {
+                throw new IllegalArgumentException(question + " Pass " + argument + "=true to go ahead.");
+            }
+        }
 
         default boolean has(String name) {
             JsonElement value = arguments().get(name);

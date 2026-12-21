@@ -27,7 +27,7 @@ public final class Workspace {
 
     private static final AtomicInteger IDS = new AtomicInteger();
 
-    private final String id = "w" + IDS.incrementAndGet();
+    private final String id;
     private final Container primary;
     private final List<Container> embedded;
     private final List<Container> libraries = new CopyOnWriteArrayList<>();
@@ -40,6 +40,11 @@ public final class Workspace {
     private volatile ChangeSet savedAt;
 
     public Workspace(Container primary, Collection<Container> embedded) {
+        this("w" + IDS.incrementAndGet(), primary, embedded);
+    }
+
+    private Workspace(String id, Container primary, Collection<Container> embedded) {
+        this.id = id;
         this.primary = primary;
         this.embedded = List.copyOf(embedded);
     }
@@ -216,10 +221,12 @@ public final class Workspace {
     }
 
     /** Edits that are in effect, latest first. */
+    /** Everything that can be undone, latest first. */
     public synchronized List<ChangeSet> history() {
         return new ArrayList<>(undo);
     }
 
+    /** Everything that can be redone, in the order in which that would happen. */
     public synchronized List<ChangeSet> undone() {
         return new ArrayList<>(redo);
     }
@@ -263,6 +270,27 @@ public final class Workspace {
         result.forEach((container, paths) -> paths.entrySet().removeIf(e -> container.entry(e.getKey()) == e.getValue()));
         result.values().removeIf(Map::isEmpty);
         return result;
+    }
+
+    /** A second workspace that shows everything as it was before the first edit. Changing it has no effect here. */
+    public Workspace original() {
+        Map<Container, Map<String, Entry>> before = originals();
+        Map<Container, Container> copies = new LinkedHashMap<>();
+        for (Container container : editable()) {
+            Map<String, Entry> entries = new LinkedHashMap<>(container.entries());
+            before.getOrDefault(container, Map.of()).forEach((path, entry) -> {
+                if (entry == null) {
+                    entries.remove(path);
+                } else {
+                    entries.put(path, entry);
+                }
+            });
+            copies.put(container, new Container(container.id(), container.name(), container.role(), container.origin(),
+                    copies.get(container.parent()), entries.values(), container.notes()));
+        }
+        Workspace original = new Workspace(id + "-original", copies.get(primary), embedded.stream().map(copies::get).toList());
+        libraries.forEach(original::addLibrary);
+        return original;
     }
 
     public void addListener(Consumer<WorkspaceEvent> listener) {

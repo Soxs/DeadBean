@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
+import dev.deadbean.util.Names;
 import org.objectweb.asm.Type;
 
 /** Converts emulator values to and from what people write. */
@@ -46,14 +49,21 @@ public final class Values {
 
     /** A value as readable text, cut off after a number of characters. */
     public static String describe(Object value, int limit) {
-        String text = switch (value) {
+        String text = describe(value, limit, 2);
+        return text.length() > limit ? text.substring(0, limit) + "…" : text;
+    }
+
+    /** @param depth how many levels of objects within objects to show */
+    private static String describe(Object value, int limit, int depth) {
+        return switch (value) {
             case null -> "null";
             case String string -> '"' + string.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + '"';
             case Character c -> "'" + c + "'";
             case Long number -> number + "L";
             case Float number -> number + "f";
-            case EmuObject.Array array -> array(array.values(), limit);
-            case Object other when other.getClass().isArray() -> array(other, limit);
+            case EmuObject.Array array -> array(array.values(), limit, depth);
+            case EmuObject.Instance instance -> instance(instance, limit, depth);
+            case Object other when other.getClass().isArray() -> array(other, limit, depth);
             default -> {
                 try {
                     yield String.valueOf(value);
@@ -62,17 +72,39 @@ public final class Values {
                 }
             }
         };
-        return text.length() > limit ? text.substring(0, limit) + "…" : text;
     }
 
-    private static String array(Object array, int limit) {
+    /** {@code com.example.Point{x=1, y=2}} */
+    private static String instance(EmuObject.Instance instance, int limit, int depth) {
+        StringBuilder text = new StringBuilder(Names.dotted(instance.type()));
+        if (instance.message() != null) {
+            text.append(": ").append(instance.message());
+        }
+        if (instance.fields().isEmpty() || depth == 0) {
+            return text.append(instance.fields().isEmpty() ? "" : "{…}").toString();
+        }
+        text.append('{');
+        String separator = "";
+        for (Map.Entry<String, Object> field : new TreeMap<>(instance.fields()).entrySet()) {
+            if (text.length() > limit) {
+                return text.append(" …}").toString();
+            }
+            String key = field.getKey();
+            String name = key.substring(key.lastIndexOf('.') + 1).replaceFirst(" .*", "");
+            text.append(separator).append(name).append('=').append(describe(field.getValue(), limit, depth - 1));
+            separator = ", ";
+        }
+        return text.append('}').toString();
+    }
+
+    private static String array(Object array, int limit, int depth) {
         StringBuilder text = new StringBuilder("{");
         int length = Array.getLength(array);
         for (int i = 0; i < length; i++) {
             if (text.length() > limit) {
                 return text.append(" … ").append(length).append(" elements}").toString();
             }
-            text.append(i == 0 ? "" : ", ").append(describe(Array.get(array, i), limit));
+            text.append(i == 0 ? "" : ", ").append(describe(Array.get(array, i), limit, depth));
         }
         return text.append('}').toString();
     }

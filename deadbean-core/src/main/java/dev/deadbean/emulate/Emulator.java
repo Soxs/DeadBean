@@ -250,6 +250,17 @@ public final class Emulator {
     }
 
     /**
+     * Creates an object by running a constructor.
+     *
+     * @return the new object as the outcome's value
+     */
+    public Outcome construct(String owner, String desc, List<Object> arguments) {
+        EmuObject.Instance instance = new EmuObject.Instance(owner);
+        Outcome outcome = call(owner, "<init>", desc, instance, arguments);
+        return outcome.returned() ? new Outcome(instance, null, null, outcome.instructions(), outcome.output(), outcome.trace()) : outcome;
+    }
+
+    /**
      * Calls a method as if from a particular instruction. Some decryption methods look at the stack trace to find
      * out who is calling and use the answer as part of the key.
      */

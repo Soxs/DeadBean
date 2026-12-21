@@ -10,8 +10,10 @@ import dev.deadbean.bytecode.MethodAnalysis;
 import dev.deadbean.workspace.Hierarchy;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.RecordComponentNode;
 
@@ -25,7 +27,8 @@ public final class Assembler {
     /**
      * @param bytes       the finished class, or null when there are errors
      * @param node        the finished tree, or null when there are errors
-     * @param changed     what was added or altered, such as {@code run()V} or {@code count}
+     * @param changed     what was added, altered or removed, such as {@code run()V} or {@code count}; {@code (class)}
+     *                    stands for the declaration
      */
     public record Result(byte[] bytes, ClassNode node, List<Diagnostic> diagnostics, List<String> changed) {
         public boolean ok() {
@@ -83,6 +86,17 @@ public final class Assembler {
         } catch (RuntimeException e) {
             diagnostics.add(new Diagnostic(Diagnostic.Severity.ERROR, 1, 1, 1, "The class could not be written: " + e.getMessage(), null));
             return failed(diagnostics);
+        }
+    }
+
+    /** The internal name of the class the text declares, or null when it only has members or cannot be read. */
+    public static String declaredClass(String text) {
+        try {
+            Parser parser = new Parser(text, Opcodes.V1_8);
+            parser.parse();
+            return parser.type == null ? null : parser.type.name;
+        } catch (Lexer.LexerException e) {
+            return null;
         }
     }
 
@@ -177,7 +191,8 @@ public final class Assembler {
         for (int i = 0; i < node.methods.size(); i++) {
             MethodNode method = node.methods.get(i);
             MethodNode before = ClassNodes.method(original, method.name, method.desc);
-            if (before != null && canonical(original, before).equals(canonical(node, method))) {
+            if (before != null && (canonical(original, before).equals(canonical(node, method))
+                    || !hasDebugInfo(method) && withoutDebugInfo(original, before).equals(withoutDebugInfo(node, method)))) {
                 node.methods.set(i, before);
                 continue;
             }
@@ -189,11 +204,53 @@ public final class Assembler {
             changed.add(method.name + method.desc);
             changedMethods.add(method);
         }
+        original.fields.stream().filter(field -> node.fields.stream().noneMatch(f -> f.name.equals(field.name) && f.desc.equals(field.desc)))
+                .forEach(field -> changed.add(field.name));
+        original.methods.stream().filter(method -> ClassNodes.method(node, method.name, method.desc) == null)
+                .forEach(method -> changed.add(method.name + method.desc));
+        if (!header(original).equals(header(node))) {
+            changed.add("(class)");
+        }
         return changedMethods;
+    }
+
+    /** The class without its members. */
+    private static String header(ClassNode node) {
+        List<FieldNode> fields = node.fields;
+        List<MethodNode> methods = node.methods;
+        node.fields = List.of();
+        node.methods = List.of();
+        try {
+            return Disassembler.disassemble(node, Disassembler.Options.COMPACT, null).text();
+        } finally {
+            node.fields = fields;
+            node.methods = methods;
+        }
     }
 
     private static String canonical(ClassNode owner, MethodNode method) {
         String text = Disassembler.disassemble(owner, method, Disassembler.Options.DEFAULT, null).text();
+        return COMMENT_LINES.matcher(text).replaceAll("");
+    }
+
+    private static boolean hasDebugInfo(MethodNode method) {
+        if (method.localVariables != null && !method.localVariables.isEmpty()) {
+            return true;
+        }
+        for (AbstractInsnNode insn : method.instructions) {
+            if (insn instanceof LineNumberNode) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** People often work on a listing without line numbers and variable ranges. Leaving those out is not an edit. */
+    private static String withoutDebugInfo(ClassNode owner, MethodNode method) {
+        MethodNode copy = ClassNodes.copy(method);
+        copy.localVariables = null;
+        copy.parameters = null;
+        String text = Disassembler.disassemble(owner, copy, Disassembler.Options.COMPACT, null).text();
         return COMMENT_LINES.matcher(text).replaceAll("");
     }
 

@@ -25,4 +25,13 @@ tasks.processResources {
         into("dev/deadbean/attach")
         rename { "agent.jar" }
     }
+    from(rootProject.layout.projectDirectory.dir("docs")) {
+        include("*.md")
+        into("dev/deadbean/guides")
+    }
+}
+
+// The guides' examples are tested, so changing a guide has to run the tests again.
+tasks.test {
+    inputs.dir(rootProject.layout.projectDirectory.dir("docs"))
 }
