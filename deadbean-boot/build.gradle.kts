@@ -1,6 +1,6 @@
 description = "Launcher and JVM attach agent, both compiled for Java 8 so they start on any JVM"
 
-tasks.withType<JavaCompile>().configureEach {
+tasks.compileJava {
     options.release = 8
     // Java 8 output is deprecated but exactly what these classes need.
     options.compilerArgs.add("-Xlint:-options")
