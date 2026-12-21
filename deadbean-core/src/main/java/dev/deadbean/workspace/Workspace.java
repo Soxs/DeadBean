@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -33,6 +34,7 @@ public final class Workspace {
     private final List<Consumer<WorkspaceEvent>> listeners = new CopyOnWriteArrayList<>();
     private final Hierarchy hierarchy = new Hierarchy(this);
     private final Notes notes = new Notes(() -> fire(WorkspaceEvent.Kind.NOTES_CHANGED, null));
+    private final AtomicLong version = new AtomicLong();
     private volatile ChangeSet savedAt;
 
     public Workspace(Container primary, Collection<Container> embedded) {
@@ -76,6 +78,11 @@ public final class Workspace {
         List<Container> all = editable();
         all.addAll(libraries);
         return all;
+    }
+
+    /** Grows with every change to classes or libraries, so results can be cached until something changes. */
+    public long version() {
+        return version.get();
     }
 
     public Hierarchy hierarchy() {
@@ -127,13 +134,13 @@ public final class Workspace {
 
     public void addLibrary(Container library) {
         libraries.add(library);
-        hierarchy.invalidate();
+        changed();
         fire(WorkspaceEvent.Kind.LIBRARIES_CHANGED, null);
     }
 
     public void removeLibrary(Container library) {
         if (libraries.remove(library)) {
-            hierarchy.invalidate();
+            changed();
             fire(WorkspaceEvent.Kind.LIBRARIES_CHANGED, null);
         }
     }
@@ -168,6 +175,11 @@ public final class Workspace {
             byContainer.computeIfAbsent(item.container(), k -> new LinkedHashMap<>()).put(item.path(), item.after());
         }
         byContainer.forEach(Container::apply);
+        changed();
+    }
+
+    private void changed() {
+        version.incrementAndGet();
         hierarchy.invalidate();
     }
 
