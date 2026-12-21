@@ -119,6 +119,11 @@ final class AsmText {
         return isPlain(name) ? name : '`' + escape(name, '`') + '`';
     }
 
+    /** Like {@link #name} for variables, among which {@code this} is an ordinary name. */
+    static String local(String name) {
+        return name.equals("this") ? name : name(name);
+    }
+
     private static boolean isPlain(String name) {
         if (name.isEmpty() || Names.isKeyword(name) || MARKERS.contains(name)
                 || !Character.isJavaIdentifierStart(name.codePointAt(0)) || name.charAt(name.length() - 1) == '-') {

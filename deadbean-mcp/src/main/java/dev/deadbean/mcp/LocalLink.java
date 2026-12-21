@@ -17,8 +17,10 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -34,17 +36,25 @@ import dev.deadbean.DeadBean;
 public final class LocalLink implements AutoCloseable {
     private static final String FILE = "workbench.json";
 
+    private static final String OPEN = "OPEN";
+
     private final Path file;
     private final ServerSocket socket;
+    private final Consumer<List<Path>> opener;
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
 
-    private LocalLink(Path file, ServerSocket socket) {
+    private LocalLink(Path file, ServerSocket socket, Consumer<List<Path>> opener) {
         this.file = file;
         this.socket = socket;
+        this.opener = opener;
     }
 
-    /** Starts waiting for connections. Called by the workbench. */
-    public static LocalLink listen(DeadBean app, McpServer server) throws IOException {
+    /**
+     * Starts waiting for connections. Called by the workbench.
+     *
+     * @param opener receives files that somebody wants to open while the workbench is running
+     */
+    public static LocalLink listen(DeadBean app, McpServer server, Consumer<List<Path>> opener) throws IOException {
         byte[] secret = new byte[24];
         new SecureRandom().nextBytes(secret);
         String token = HexFormat.of().formatHex(secret);
@@ -55,7 +65,7 @@ public final class LocalLink implements AutoCloseable {
         if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
         }
-        LocalLink link = new LocalLink(file, socket);
+        LocalLink link = new LocalLink(file, socket, opener);
         Thread.ofPlatform().daemon().name("agent-link").start(() -> link.accept(server, token));
         return link;
     }
@@ -86,8 +96,12 @@ public final class LocalLink implements AutoCloseable {
             if (hello.length != 2 || !MessageDigest.isEqual(hello[0].getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
                 return;
             }
-            client.setSoTimeout(0);
             client.getOutputStream().write("ok\n".getBytes(StandardCharsets.UTF_8));
+            if (hello[1].equals(OPEN)) {
+                opener.accept(new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().filter(line -> !line.isBlank()).map(Path::of).toList());
+                return;
+            }
+            client.setSoTimeout(0);
             new LineTransport(server, new LineQueue(in), client.getOutputStream(), Access.parse(hello[1])).run();
         } catch (IOException | IllegalArgumentException e) {
             // The other side went away.
@@ -103,6 +117,30 @@ public final class LocalLink implements AutoCloseable {
      * @return null when no workbench is running
      */
     public static Socket connect(Path home, Access limit) {
+        return connect(home, limit.name());
+    }
+
+    /**
+     * Hands files to a workbench that is running already, and brings it to the front.
+     *
+     * @return false when there is none
+     */
+    public static boolean forward(Path home, List<Path> files) {
+        try (Socket workbench = connect(home, OPEN)) {
+            if (workbench == null) {
+                return false;
+            }
+            workbench.getOutputStream().write(String.join("\n", files.stream().map(Path::toString).toList()).getBytes(StandardCharsets.UTF_8));
+            workbench.shutdownOutput();
+            // Wait until the other side has read everything.
+            workbench.getInputStream().read();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static Socket connect(Path home, String purpose) {
         Path file = home.resolve(FILE);
         if (!Files.isRegularFile(file)) {
             return null;
@@ -113,7 +151,7 @@ public final class LocalLink implements AutoCloseable {
             client.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), link.get("port").getAsInt()), 1_000);
             client.setTcpNoDelay(true);
             client.setSoTimeout(3_000);
-            client.getOutputStream().write((link.get("token").getAsString() + " " + limit.name() + "\n").getBytes(StandardCharsets.UTF_8));
+            client.getOutputStream().write((link.get("token").getAsString() + " " + purpose + "\n").getBytes(StandardCharsets.UTF_8));
             StringBuilder answer = new StringBuilder();
             for (int c = client.getInputStream().read(); c != '\n' && c >= 0 && answer.length() < 10; c = client.getInputStream().read()) {
                 answer.append((char) c);

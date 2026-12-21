@@ -11,12 +11,15 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import com.google.gson.JsonObject;
 import dev.deadbean.DeadBean;
+import dev.deadbean.fixtures.SampleProgram;
 import dev.deadbean.plugin.Tool;
 import dev.deadbean.util.Work;
 import org.junit.jupiter.api.AfterEach;
@@ -33,6 +36,7 @@ class LocalLinkTest {
     private McpServer server;
     private LocalLink link;
     private Client agent;
+    private final List<Path> opened = new CopyOnWriteArrayList<>();
     /** Input and output of the command. */
     private Socket command;
 
@@ -42,7 +46,7 @@ class LocalLinkTest {
         workbench = new DeadBean(home);
         workbench.open(SampleProgram.create(folder), Work.NONE);
         server = new McpServer(workbench, Access.FULL);
-        link = LocalLink.listen(workbench, server);
+        link = LocalLink.listen(workbench, server, opened::addAll);
         try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             Socket agentSide = new Socket(listener.getInetAddress(), listener.getLocalPort());
             command = listener.accept();
@@ -116,6 +120,14 @@ class LocalLinkTest {
         Client reader = new Client(connection.getInputStream(), connection.getOutputStream(), true);
         assertFalse(reader.toolNames().contains("rename"));
         reader.close();
+    }
+
+    @Test
+    void filesGoToTheWindowThatIsOpen() throws Exception {
+        List<Path> files = List.of(folder.resolve("a b.jar"), folder.resolve("ü.jar"));
+        assertTrue(LocalLink.forward(home, files));
+        assertEquals(files, List.copyOf(opened));
+        assertFalse(LocalLink.forward(folder.resolve("elsewhere"), files));
     }
 
     @Test

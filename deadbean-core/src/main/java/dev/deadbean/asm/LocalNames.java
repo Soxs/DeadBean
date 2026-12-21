@@ -80,12 +80,12 @@ final class LocalNames {
         for (Variable variable : variables) {
             if (variable.slot() == slot && at >= variable.start() && at < variable.end()
                     && resolve(variable.name(), index, store) == slot) {
-                return AsmText.name(variable.name());
+                return AsmText.local(variable.name());
             }
         }
         for (Map.Entry<String, Integer> parameter : parameters.entrySet()) {
             if (parameter.getValue() == slot && resolve(parameter.getKey(), index, store) == slot) {
-                return AsmText.name(parameter.getKey());
+                return AsmText.local(parameter.getKey());
             }
         }
         String fallback = "v" + slot;

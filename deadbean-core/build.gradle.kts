@@ -1,3 +1,7 @@
+plugins {
+    `java-test-fixtures`
+}
+
 description = "DeadBean engine: workspace, bytecode, assembler, decompilers, analysis and the plugin API"
 
 val agent by configurations.creating {

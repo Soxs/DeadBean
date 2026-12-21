@@ -1,4 +1,4 @@
-package dev.deadbean.mcp;
+package dev.deadbean.fixtures;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -13,8 +13,8 @@ import java.util.zip.ZipOutputStream;
 
 import dev.deadbean.compile.CompileService;
 
-/** A small program to work on. */
-final class SampleProgram {
+/** A small program for tests to work on. */
+public final class SampleProgram {
     private static final String MAIN = """
             package com.example;
 
@@ -95,7 +95,8 @@ final class SampleProgram {
     private SampleProgram() {
     }
 
-    static Path create(Path folder) throws IOException {
+    /** Writes {@code sample.jar} with a main class, a licence check with a hidden string, and two other files. */
+    public static Path create(Path folder) throws IOException {
         CompileService.Output output = new CompileService().compileForHost(Map.of("com/example/Main", MAIN, "com/example/License", LICENSE, "com/example/Secrets", SECRETS), List.of());
         if (!output.ok()) {
             throw new IllegalStateException(output.diagnostics().toString());

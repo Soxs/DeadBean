@@ -19,9 +19,10 @@ final class OpenCommand implements Callable<Integer> {
     }
 
     @Override
-    public Integer call() throws Exception {
+    public Integer call() {
         files.forEach(Session::requireExisting);
-        session.workbench.open(files);
+        // The workbench has an engine of its own, so this one is closed first.
+        session.workbenchFiles = files;
         return 0;
     }
 }

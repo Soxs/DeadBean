@@ -548,7 +548,7 @@ public final class Disassembler {
             }
             if (options.debug()) {
                 for (LocalVariableNode variable : orEmpty(method.localVariables)) {
-                    line(".var " + AsmText.name(variable.name) + " : " + AsmText.type(Type.getType(variable.desc)) + " @" + variable.index
+                    line(".var " + AsmText.local(variable.name) + " : " + AsmText.type(Type.getType(variable.desc)) + " @" + variable.index
                             + ' ' + labels.get(variable.start) + ".." + labels.get(variable.end)
                             + (variable.signature == null ? "" : " " + AsmText.string(variable.signature)));
                 }

@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import com.google.gson.JsonParser;
 import dev.deadbean.DeadBean;
 import dev.deadbean.Guides;
+import dev.deadbean.fixtures.SampleProgram;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -21,6 +21,7 @@ import java.util.Base64;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.deadbean.DeadBean;
+import dev.deadbean.fixtures.SampleProgram;
 import dev.deadbean.util.Work;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

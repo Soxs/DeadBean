@@ -96,7 +96,9 @@ public final class Cli {
     }
 
     static int run(String[] arguments, DeadBean app, PrintStream out, PrintStream err, Workbench workbench) {
-        try (Session session = new Session(app, out, err, workbench)) {
+        int code;
+        List<Path> files;
+        try (Session session = new Session(app, out, err)) {
             app.startPlugins(List.of());
             for (PluginManager.Loaded plugin : app.plugins().plugins()) {
                 if (plugin.state() == PluginManager.State.FAILED) {
@@ -130,8 +132,18 @@ public final class Cli {
                 }
                 return FAILED;
             });
-            return line.execute(arguments);
+            code = line.execute(arguments);
+            files = session.workbenchFiles;
         }
+        if (files != null) {
+            try {
+                workbench.open(files);
+            } catch (Exception e) {
+                err.println(describe(e));
+                return FAILED;
+            }
+        }
+        return code;
     }
 
     private static String describe(Throwable problem) {

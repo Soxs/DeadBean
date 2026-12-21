@@ -23,13 +23,13 @@ final class Session implements AutoCloseable {
     final PrintStream out;
     final PrintStream err;
     final Progress work;
-    final Cli.Workbench workbench;
+    /** Files to open in the workbench once the command line is done, or null. */
+    List<Path> workbenchFiles;
 
-    Session(DeadBean app, PrintStream out, PrintStream err, Cli.Workbench workbench) {
+    Session(DeadBean app, PrintStream out, PrintStream err) {
         this.app = app;
         this.out = out;
         this.err = err;
-        this.workbench = workbench;
         this.work = new Progress(err, isTerminal());
     }
 

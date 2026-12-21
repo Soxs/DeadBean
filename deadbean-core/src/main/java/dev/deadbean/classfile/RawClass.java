@@ -228,7 +228,7 @@ public final class RawClass {
         for (ConstantPool.Item item : pool.items()) {
             constants.add(leaf("#" + item.index() + " " + item.tag().label, pool.describe(item.index()), item.offset(), item.length()));
         }
-        top.add(new Region("constant pool", constants.size() + " constants", 8, headerOffset - 8, constants));
+        top.add(new Region("constant pool", count(constants.size(), "constants"), 8, headerOffset - 8, constants));
         List<Region> header = new ArrayList<>();
         header.add(leaf("access flags", String.format("0x%04X", access), headerOffset, 2));
         header.add(leaf("this class", name, headerOffset + 2, 2));
@@ -237,11 +237,16 @@ public final class RawClass {
         top.add(new Region("header", name, headerOffset, fieldsOffset - headerOffset, header));
         top.add(members("fields", fields, fieldsOffset, methodsOffset));
         top.add(members("methods", methods, methodsOffset, attributesOffset));
-        top.add(new Region("attributes", attributes.size() + " attributes", attributesOffset, end - attributesOffset, describe(attributes)));
+        top.add(new Region("attributes", count(attributes.size(), "attributes"), attributesOffset, end - attributesOffset, describe(attributes)));
         if (trailingBytes() > 0) {
             top.add(leaf("trailing data", trailingBytes() + " bytes after the class", end, trailingBytes()));
         }
         return new Region("class file", name, 0, bytes.length, top);
+    }
+
+    /** @param things a regular plural */
+    private static String count(int number, String things) {
+        return number + " " + (number == 1 ? things.substring(0, things.length() - 1) : things);
     }
 
     private Region members(String label, List<Member> members, int from, int to) {
@@ -249,7 +254,7 @@ public final class RawClass {
         for (Member member : members) {
             children.add(new Region(member.name(), member.desc(), member.offset(), member.end() - member.offset(), describe(member.attributes())));
         }
-        return new Region(label, members.size() + " " + label, from, to - from, children);
+        return new Region(label, count(members.size(), label), from, to - from, children);
     }
 
     private List<Region> describe(List<Attribute> list) {

@@ -51,7 +51,8 @@ public final class Triage {
         /** The report as Markdown. */
         public String toMarkdown() {
             StringBuilder text = new StringBuilder("# ").append(facts.getOrDefault("Name", "Overview")).append("\n\n");
-            facts.forEach((name, value) -> text.append("- **").append(name).append(":** ").append(value).append('\n'));
+            // The name is the heading already.
+            facts.entrySet().stream().filter(fact -> !fact.getKey().equals("Name")).forEach(fact -> text.append("- **").append(fact.getKey()).append(":** ").append(fact.getValue()).append('\n'));
             section(text, "Where it starts", entryPoints);
             findings(text, "What it can do", capabilities);
             if (!indicators.isEmpty()) {

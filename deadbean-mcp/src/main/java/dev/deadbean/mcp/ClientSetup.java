@@ -102,7 +102,7 @@ public final class ClientSetup {
         }
 
         /** One line for a terminal. */
-        String line() {
+        public String line() {
             List<String> words = new ArrayList<>();
             words.add(quote(command));
             arguments.forEach(argument -> words.add(quote(argument)));
