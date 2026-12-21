@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version
+        id: version
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          if [[ $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but gradle.properties says $version"
+            exit 1
+          fi
+          grep -q "^## $version$" CHANGELOG.md || { echo "::error::CHANGELOG.md says nothing about $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: xvfb-run --auto-servernum ./gradlew build release updateCatalog
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jars
+          path: build/release
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: catalog
+          path: registry/plugins.json
+          if-no-files-found: error
+
+  installers:
+    uses: ./.github/workflows/installers.yml
+
+  publish:
+    needs: [build, installers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - name: Collect the files
+        run: |
+          mkdir dist
+          find files -type f ! -path 'files/catalog/*' -exec mv {} dist/ \;
+          (cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          awk -v heading="## $VERSION" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+      # Proves that the files were built here. Anyone can check with: gh attestation verify <file> --repo Soxs/DeadBean
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: dist/SHA256SUMS.txt
+      - name: Publish the release
+        run: gh release create "v$VERSION" dist/* --title "DeadBean $VERSION" --notes-file notes.md --verify-tag
+      - name: Update the plugin catalog
+        run: |
+          # DeadBean's own plugins come from this build. Everything else stays as it is.
+          jq --indent 4 -s '
+            def own: .homepage | startswith("https://github.com/Soxs/DeadBean/");
+            { plugins: ([.[0].plugins[] | select(own)] + [.[1].plugins[] | select(own | not)]) }
+          ' files/catalog/plugins.json registry/plugins.json > plugins.json
+          mv plugins.json registry/plugins.json
+          if ! git diff --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit --all --message "Update the plugin catalog for $VERSION"
+            git push
+          fi

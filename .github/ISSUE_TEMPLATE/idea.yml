@@ -1,0 +1,15 @@
+name: Something is missing
+description: An idea for DeadBean, or for a plugin
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task behind the idea. It often leads to a better solution than the first one that comes to mind.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

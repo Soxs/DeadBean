@@ -5,8 +5,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.BlockingDeque;
-import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -17,42 +17,47 @@ public final class LineQueue {
     /** Marks the end of the input. Compared by identity. */
     private static final String END = new String("end");
 
-    private final BlockingDeque<String> lines = new LinkedBlockingDeque<>(10_000);
+    private final BlockingQueue<String> lines = new LinkedBlockingQueue<>(10_000);
+    /** Taken from the queue, but not handed out yet. */
+    private String next;
 
+    /** @param in is read to its end, but not closed: for a socket, that would cut off the answers */
     public LineQueue(InputStream in) {
         Thread.ofPlatform().daemon().name("client-input").start(() -> {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    lines.put(line);
+            try {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                try {
+                    for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                        lines.put(line);
+                    }
+                } catch (IOException e) {
+                    // Same as the end of the input.
                 }
-            } catch (IOException e) {
-                // Same as the end of the input.
+                lines.put(END);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-            } finally {
-                lines.addLast(END);
             }
         });
     }
 
     /** The next line, or null when the input has ended. */
-    String take() throws InterruptedException {
-        String line = lines.take();
-        if (line == END) {
-            lines.addFirst(END);
+    synchronized String take() throws InterruptedException {
+        if (next == null) {
+            next = lines.take();
+        }
+        if (next == END) {
             return null;
         }
+        String line = next;
+        next = null;
         return line;
     }
 
     /** Waits for a line for a moment. The line stays in the queue. */
-    boolean isReady(long millis) throws InterruptedException {
-        String line = lines.pollFirst(millis, TimeUnit.MILLISECONDS);
-        if (line == null) {
-            return false;
+    synchronized boolean isReady(long millis) throws InterruptedException {
+        if (next == null) {
+            next = lines.poll(millis, TimeUnit.MILLISECONDS);
         }
-        lines.addFirst(line);
-        return true;
+        return next != null;
     }
 }

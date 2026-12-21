@@ -1,0 +1,38 @@
+name: Something does not work
+description: A crash, a wrong result, or something that is not as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Pictures help.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: >
+        A small file that shows the problem, or the output of `deadbean disassemble` for the method in question.
+        Do not attach programs you may not share.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: What the *Log* tab in the lower panel says, or the end of `.deadbean/logs/deadbean.log` in your home folder.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `deadbean --version`, or what *Help > About* says
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, macOS, Linux, Other]
+    validations:
+      required: true

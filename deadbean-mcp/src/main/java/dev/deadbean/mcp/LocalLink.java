@@ -204,6 +204,9 @@ public final class LocalLink implements AutoCloseable {
                 }
                 String line = fromClient.take();
                 if (line == null) {
+                    // The workbench closes the connection once it has answered everything.
+                    workbench.shutdownOutput();
+                    answers.join(LineTransport.GRACE.plusSeconds(1));
                     return true;
                 }
                 JsonObject message = parse(line);

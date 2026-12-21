@@ -11,7 +11,7 @@ dependencies {
 }
 
 // Renders the pictures in the documentation from a real window:
-// ./gradlew :deadbean-ui:screenshots --args="some.jar ../assets/screenshots dark"
+// ./gradlew :deadbean-ui:screenshots --args="../assets/screenshots dark"
 tasks.register<JavaExec>("screenshots") {
     group = "documentation"
     description = "Renders pictures of the workbench"

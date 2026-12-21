@@ -243,7 +243,7 @@ public final class McpServer implements AutoCloseable {
                 LEGACY.forEach(versions::add);
                 yield cacheable(Json.object("supportedVersions", versions, "capabilities", capabilities(), "instructions", INSTRUCTIONS), LIST_TTL);
             }
-            case "subscriptions/listen" -> listen(id, params, request, channel);
+            case "subscriptions/listen" -> listen(id, params, connection, request, channel);
             case "tools/list" -> cacheable(listTools(params, connection.limit), LIST_TTL);
             case "tools/call" -> callTool(params, connection.limit, request, capabilities);
             case "resources/list" -> cacheable(first(params, resources.list()), 0);
@@ -486,7 +486,7 @@ public final class McpServer implements AutoCloseable {
 
     // ---- telling clients about changes
 
-    private JsonObject listen(JsonElement id, JsonObject params, Running request, Connection.Channel channel) {
+    private JsonObject listen(JsonElement id, JsonObject params, Connection connection, Running request, Connection.Channel channel) {
         JsonObject wanted = Json.objectAt(params, "notifications");
         if (wanted == null) {
             throw new RpcException(RpcException.INVALID_PARAMS, "The request has no notifications filter");
@@ -506,7 +506,7 @@ public final class McpServer implements AutoCloseable {
         listening.add(request);
         try {
             if (!closing) {
-                request.awaitCancellation();
+                request.awaitCancellation(connection);
             }
         } catch (InterruptedException e) {
             // Cancelling interrupts the thread as well.

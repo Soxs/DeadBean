@@ -2,6 +2,7 @@
 build/
 out/
 bin/
+!deadbean-app/src/dist/bin/
 .gradle/
 .kotlin/
 *.class

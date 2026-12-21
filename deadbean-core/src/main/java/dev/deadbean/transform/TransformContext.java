@@ -1,6 +1,7 @@
 package dev.deadbean.transform;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -19,6 +20,7 @@ public final class TransformContext {
     private final Work work;
     private final Map<String, Object> shared;
     private final Set<MethodNode> changed = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<MethodNode, Set<Integer>> dispatchers = new IdentityHashMap<>();
     private Emulator emulator;
 
     TransformContext(Workspace workspace, Work work, Map<String, Object> shared) {
@@ -55,6 +57,11 @@ public final class TransformContext {
 
     Set<MethodNode> changedMethods() {
         return changed;
+    }
+
+    /** Variables that only told flattened code where to go next. They are of no use once the code is straight again. */
+    Set<Integer> dispatchers(MethodNode method) {
+        return dispatchers.computeIfAbsent(method, key -> new HashSet<>());
     }
 
     /**

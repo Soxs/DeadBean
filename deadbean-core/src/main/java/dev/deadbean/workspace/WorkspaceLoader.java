@@ -27,6 +27,9 @@ public final class WorkspaceLoader {
 
     private final List<Importer> importers;
 
+    /** Where Android apps keep their code, which only a plugin can read. */
+    public static final String ANDROID_CODE = "classes.dex";
+
     /** @param importers asked first, before the built-in formats */
     public WorkspaceLoader(List<Importer> importers) {
         this.importers = importers;
@@ -90,7 +93,14 @@ public final class WorkspaceLoader {
             return List.of(ClassEntry.of(data));
         }
         if (ZipImage.looksLikeZip(data) || hasZipEnding(data)) {
-            return readArchive(data, notes, work);
+            List<Entry> entries = readArchive(data, notes, work);
+            if (entries.stream().anyMatch(entry -> entry.path().equals(ANDROID_CODE))) {
+                notes.add("This is an Android app. The Android plugin makes its code readable: deadbean plugin install android");
+            }
+            return entries;
+        }
+        if (data.length > 4 && data[0] == 'd' && data[1] == 'e' && data[2] == 'x' && data[3] == '\n') {
+            throw new IOException(file.getFileName() + " is Android code. DeadBean opens it once the Android plugin is installed: deadbean plugin install android");
         }
         throw new IOException(file.getFileName() + " is not a jar, class file or other format DeadBean can open");
     }

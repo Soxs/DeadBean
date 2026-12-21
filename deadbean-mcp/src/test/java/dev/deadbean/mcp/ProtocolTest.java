@@ -6,16 +6,24 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.deadbean.DeadBean;
+import dev.deadbean.Guides;
 import dev.deadbean.fixtures.SampleProgram;
 import dev.deadbean.plugin.Tool;
 import dev.deadbean.util.Work;
@@ -135,6 +143,21 @@ class ProtocolTest {
     }
 
     @Test
+    void theGuideNamesEveryToolAndPrompt() {
+        Client client = connect(false);
+        String guide = Guides.text("agents");
+        for (var tool : client.request("tools/list").getAsJsonArray("tools")) {
+            String name = tool.getAsJsonObject().get("name").getAsString();
+            assertTrue(guide.contains("`" + name + "`") || List.of("wait", "count").contains(name), name);
+        }
+        names(client.request("prompts/list").getAsJsonArray("prompts"), "title").forEach(title -> assertTrue(guide.contains(title), title));
+        for (ClientSetup.Client application : new ClientSetup().clients()) {
+            assertTrue(guide.contains("| `" + application.id() + "` | " + application.name() + " |"), application.id());
+        }
+        assertTrue(guide.contains("127.0.0.1:" + AgentSettings.DEFAULT_PORT));
+    }
+
+    @Test
     void unknownToolsAreProtocolErrors() {
         JsonObject error = connect(false).refused("tools/call", "name", "no_such_tool");
         assertEquals(-32602, error.get("code").getAsInt());
@@ -190,12 +213,38 @@ class ProtocolTest {
         assertNull(client.queue(id).poll(200, TimeUnit.MILLISECONDS));
     }
 
+    /** Serves a fixed input, as when requests are piped into the command. */
+    private List<JsonObject> pipe(Duration grace, JsonObject... requests) {
+        String input = Stream.of(requests).map(request -> request + "\n").collect(Collectors.joining());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        LineTransport transport = new LineTransport(server, new LineQueue(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))), output, Access.FULL);
+        transport.grace = grace;
+        transport.run();
+        return output.toString(StandardCharsets.UTF_8).lines().map(line -> JsonParser.parseString(line).getAsJsonObject()).toList();
+    }
+
+    private static JsonObject message(int id, String method, JsonObject params) {
+        return Json.object("jsonrpc", "2.0", "id", id, "method", method, "params", params);
+    }
+
     @Test
-    void leavingStopsWhatIsRunning() throws Exception {
-        Client client = connect(true);
-        client.start("tools/call", Json.object("name", "wait"));
-        assertTrue(started.await(10, TimeUnit.SECONDS));
-        client.close();
+    void requestsAreAnsweredAfterTheInputHasEnded() {
+        List<JsonObject> answers = pipe(LineTransport.GRACE,
+                message(1, "initialize", Json.object("protocolVersion", "2025-11-25", "capabilities", new JsonObject(), "clientInfo", Json.object("name", "test", "version", "1"))),
+                Json.object("jsonrpc", "2.0", "method", "notifications/initialized"),
+                message(2, "tools/call", Json.object("name", "count", "arguments", new JsonObject())),
+                message(3, "tools/call", Json.object("name", "list_workspaces", "arguments", new JsonObject())));
+        assertEquals(Set.of(1, 2, 3), answers.stream().filter(answer -> answer.has("result")).map(answer -> answer.get("id").getAsInt()).collect(Collectors.toSet()), answers::toString);
+    }
+
+    @Test
+    void leavingStopsWhatNeverEnds() throws Exception {
+        JsonObject meta = Json.object(META + "protocolVersion", McpServer.MODERN, META + "clientCapabilities", new JsonObject());
+        long before = System.nanoTime();
+        pipe(LineTransport.GRACE, message(1, "subscriptions/listen", Json.object("_meta", meta, "notifications", Json.object("toolsListChanged", true))));
+        assertTrue(System.nanoTime() - before < LineTransport.GRACE.toNanos() / 2, "a subscription does not hold up the end");
+
+        pipe(Duration.ofMillis(300), message(1, "tools/call", Json.object("_meta", meta, "name", "wait", "arguments", new JsonObject())));
         assertTrue(stopped.await(10, TimeUnit.SECONDS));
     }
 

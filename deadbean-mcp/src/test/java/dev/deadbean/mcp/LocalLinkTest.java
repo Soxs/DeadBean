@@ -36,6 +36,7 @@ class LocalLinkTest {
     private McpServer server;
     private LocalLink link;
     private Client agent;
+    private Socket agentSocket;
     private final List<Path> opened = new CopyOnWriteArrayList<>();
     /** Input and output of the command. */
     private Socket command;
@@ -51,6 +52,7 @@ class LocalLinkTest {
             Socket agentSide = new Socket(listener.getInetAddress(), listener.getLocalPort());
             command = listener.accept();
             agent = new Client(agentSide.getInputStream(), agentSide.getOutputStream(), true);
+            agentSocket = agentSide;
         }
     }
 
@@ -82,6 +84,17 @@ class LocalLinkTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    void answersArriveAfterTheInputHasEnded() throws Exception {
+        LineQueue input = new LineQueue(command.getInputStream());
+        Socket connection = LocalLink.connect(home, Access.FULL);
+        int pending = agent.start("tools/call", Json.object("name", "overview", "arguments", new JsonObject()));
+        agentSocket.shutdownOutput();
+        CompletableFuture<Boolean> relay = CompletableFuture.supplyAsync(() -> relay(connection, input));
+        assertTrue(agent.await(pending).has("result"));
+        assertTrue(relay.get(5, TimeUnit.SECONDS));
     }
 
     @Test

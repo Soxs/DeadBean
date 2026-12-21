@@ -27,3 +27,9 @@ include(
     "deadbean-ui",
     "deadbean-app",
 )
+
+// Plugins that are developed together with DeadBean. They only use what every other plugin can use, too.
+for (name in listOf("secrets", "android")) {
+    include("plugin-$name")
+    project(":plugin-$name").projectDir = file("plugins/$name")
+}

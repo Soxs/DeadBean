@@ -1,0 +1,35 @@
+{
+    "plugins": [
+        {
+            "id": "android",
+            "name": "Android support",
+            "description": "Opens Android apps (APK) and DEX files, with a readable manifest and a summary of permissions and entry points",
+            "author": "DeadBean",
+            "version": "1.0.0",
+            "api": 1,
+            "url": "https://github.com/Soxs/DeadBean/releases/download/v1.0.0/deadbean-android-1.0.0.jar",
+            "sha256": "41f3cc53080d2b3ad9abb2f5080b3f3aa6905cce03cc544953208542c5479069",
+            "homepage": "https://github.com/Soxs/DeadBean/tree/main/plugins/android",
+            "tags": [
+                "android",
+                "apk",
+                "dex"
+            ]
+        },
+        {
+            "id": "secrets",
+            "name": "Secret scanner",
+            "description": "Finds passwords, API keys and tokens that were left in a program",
+            "author": "DeadBean",
+            "version": "1.0.0",
+            "api": 1,
+            "url": "https://github.com/Soxs/DeadBean/releases/download/v1.0.0/deadbean-secrets-1.0.0.jar",
+            "sha256": "f7c90644d4078db60fcd15d803411a7c7387863d950fd1147dc8c20517547b36",
+            "homepage": "https://github.com/Soxs/DeadBean/tree/main/plugins/secrets",
+            "tags": [
+                "security",
+                "scanner"
+            ]
+        }
+    ]
+}

@@ -29,6 +29,7 @@ final class Connection {
     final Set<String> watched = ConcurrentHashMap.newKeySet();
     private final Map<JsonElement, Running> running = new ConcurrentHashMap<>();
     private volatile long lastUsed = System.nanoTime();
+    private volatile boolean leaving;
 
     Connection(Channel announcements, Access limit) {
         this.announcements = announcements;
@@ -62,6 +63,16 @@ final class Connection {
 
     void cancelAll() {
         running.values().forEach(Running::cancel);
+    }
+
+    /** The client sends nothing more. Ends requests that would go on until it does. */
+    void leaving() {
+        leaving = true;
+        running.values().stream().filter(Running::isEndless).forEach(Running::cancel);
+    }
+
+    boolean isLeaving() {
+        return leaving;
     }
 
     /** Sends an unasked-for message, ignoring clients that went away. */

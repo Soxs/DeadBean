@@ -153,6 +153,35 @@ class TransformServiceTest {
                 code.lines().filter(line -> line.contains("ldc")).map(line -> line.strip().substring(4)).toList(), "Reading order is restored");
     }
 
+    /** Programs that keep the names of their variables keep all but the one that steered the dispatcher. */
+    @Test
+    void leftoverStateGoesAwayDespiteItsName() throws Exception {
+        Workspace workspace = Sources.compile("""
+                package g;
+                public class a {
+                    public static String test(int n) {
+                        StringBuilder s = new StringBuilder();
+                        int state = 4;
+                        int unused = 12;
+                        while (true) {
+                            switch (state) {
+                                case 0: s.append("c"); state = 3; break;
+                                case 1: s.append("b"); state = 0; break;
+                                case 2: return s.append("end").toString();
+                                case 3: s.append("d"); state = 2; break;
+                                case 4: s.append("a"); state = 1; break;
+                                default: return null;
+                            }
+                        }
+                    }
+                }""");
+        run(workspace).apply(workspace);
+        assertEquals("abcdend", WorkspaceLoaderForTests.run(workspace, "g/a", "test", 9));
+        String code = code(workspace, "g/a", "test");
+        assertFalse(code.contains("state") || code.contains("switch"), code);
+        assertTrue(code.contains("bipush 12"), code);
+    }
+
     @Test
     void ordinaryLoopsKeepTheirShape() {
         Workspace workspace = stripped("package l; public class a { public static int test(int n) { int s = 0; for (int i = 0; i < 10; i++) { s += i; } boolean found = false; while (!found) { s++; found = s > n; } return s; } }");

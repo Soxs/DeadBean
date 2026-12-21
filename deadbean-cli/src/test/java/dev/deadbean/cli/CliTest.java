@@ -22,6 +22,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import dev.deadbean.DeadBean;
+import dev.deadbean.Guides;
 import dev.deadbean.compile.CompileService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -137,9 +138,11 @@ class CliTest {
         assertContains(fails("decompile", jar, "Cart", "-e", "magic"), "magic");
         assertFalse(err.contains("\tat "), err);
         assertContains(fails("--debug", "decompile", jar, "Nope"), "\tat ");
+        String guide = Guides.text("command-line");
         for (String command : List.of("open", "info", "list", "outline", "disassemble", "search", "query", "usages", "calls", "compare", "assemble", "deobfuscate", "rename", "match",
                 "export", "run", "script", "jvm", "mcp", "plugin", "docs")) {
             assertContains(ok(command, "--help"), "Usage: deadbean " + command);
+            assertTrue(guide.contains("| `" + command), "the guide says nothing about " + command);
         }
     }
 

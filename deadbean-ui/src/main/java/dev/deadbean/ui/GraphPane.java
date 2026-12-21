@@ -12,6 +12,7 @@ import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
+import java.awt.font.FontRenderContext;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -186,6 +187,13 @@ final class GraphPane extends JComponent {
         return Themes.code().deriveFont(12f);
     }
 
+    /** Independent of the screen, because pictures and zoomed graphs are painted in other sizes. */
+    private static final FontRenderContext MEASURE = new FontRenderContext(null, true, true);
+
+    private static double width(Font font, String text) {
+        return font.getStringBounds(text, MEASURE).getWidth();
+    }
+
     private static String shorten(String line) {
         return line.length() > LONGEST_LINE ? line.substring(0, LONGEST_LINE) + "…" : line;
     }
@@ -193,13 +201,14 @@ final class GraphPane extends JComponent {
     private void layOut(List<Edge> edges) {
         boxes.clear();
         routes.clear();
-        FontMetrics metrics = getFontMetrics(font());
+        Font font = font();
+        FontMetrics metrics = getFontMetrics(font);
         for (int i = 0; i < nodes.size(); i++) {
             Box box = new Box(i);
             Node node = nodes.get(i);
-            int width = metrics.stringWidth(node.title());
+            double width = width(font, node.title());
             for (String line : node.lines()) {
-                width = Math.max(width, metrics.stringWidth(shorten(line)));
+                width = Math.max(width, width(font, shorten(line)));
             }
             box.width = width + 2 * PAD_X;
             box.height = metrics.getHeight() * (node.lines().size() + 1) + 2 * PAD_Y + (node.lines().isEmpty() ? 0 : 6);
@@ -428,7 +437,7 @@ final class GraphPane extends JComponent {
             g.drawString(word, (float) box.x + PAD_X, y);
             if (space >= 0) {
                 g.setColor(Themes.color("syntax.text"));
-                g.drawString(text.substring(space), (float) box.x + PAD_X + metrics.stringWidth(word), y);
+                g.drawString(text.substring(space), (float) (box.x + PAD_X + width(g.getFont(), word)), y);
             }
             y += metrics.getHeight();
         }
@@ -482,10 +491,11 @@ final class GraphPane extends JComponent {
             Point2D b = points.get(1);
             String text = shorten(route.edge().label());
             FontMetrics metrics = g.getFontMetrics();
-            double x = (a.getX() * 2 + b.getX()) / 3 - metrics.stringWidth(text) / 2.0;
+            double width = width(g.getFont(), text);
+            double x = (a.getX() * 2 + b.getX()) / 3 - width / 2;
             double y = (a.getY() * 2 + b.getY()) / 3 + metrics.getAscent() / 2.0;
             g.setColor(Themes.color("surface"));
-            g.fill(new Rectangle2D.Double(x - 3, y - metrics.getAscent(), metrics.stringWidth(text) + 6, metrics.getHeight()));
+            g.fill(new Rectangle2D.Double(x - 3, y - metrics.getAscent(), width + 6, metrics.getHeight()));
             g.setColor(color);
             g.drawString(text, (float) x, (float) y);
         }

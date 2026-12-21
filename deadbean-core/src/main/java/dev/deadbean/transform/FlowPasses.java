@@ -14,6 +14,7 @@ import java.util.Set;
 import dev.deadbean.bytecode.ClassNodes;
 import dev.deadbean.transform.Constants.Nullness;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.IincInsnNode;
@@ -226,6 +227,9 @@ final class FlowPasses {
                         count++;
                     }
                 }
+            }
+            if (count > 0) {
+                context.dispatchers(method).addAll(states);
             }
             return count;
         }
@@ -721,8 +725,10 @@ final class FlowPasses {
 
         @Override
         int transform(ClassNode node, MethodNode method, TransformContext context) {
-            // Named variables tell the reader something even when they are not used.
-            if (method.localVariables != null && !method.localVariables.isEmpty()) {
+            // Named variables tell the reader something even when they are not used, unless they only steered flattened code.
+            boolean named = method.localVariables != null && !method.localVariables.isEmpty();
+            Set<Integer> dispatchers = context.dispatchers(method);
+            if (named && dispatchers.isEmpty()) {
                 return 0;
             }
             Set<Integer> read = new HashSet<>();
@@ -737,17 +743,22 @@ final class FlowPasses {
             Set<LabelNode> used = Insns.usedLabels(method);
             Set<AbstractInsnNode> remove = Collections.newSetFromMap(new IdentityHashMap<>());
             for (AbstractInsnNode insn : method.instructions) {
-                if (insn instanceof IincInsnNode iinc && !read.contains(iinc.var)) {
+                if (insn instanceof IincInsnNode iinc && !read.contains(iinc.var) && !named) {
                     remove.add(insn);
                 }
                 boolean constant = Constants.pushed(insn) != null || insn.getOpcode() == Opcodes.ACONST_NULL;
                 if (constant && Insns.nextInBlock(insn, used) instanceof VarInsnNode store && store.getOpcode() >= Opcodes.ISTORE
-                        && store.getOpcode() <= Opcodes.ASTORE && !read.contains(store.var)) {
+                        && store.getOpcode() <= Opcodes.ASTORE && !read.contains(store.var) && (!named || dispatchers.contains(store.var))) {
                     remove.add(insn);
                     remove.add(store);
                 }
             }
             remove.forEach(method.instructions::remove);
+            if (named && !remove.isEmpty()) {
+                int firstLocal = Type.getArgumentsAndReturnSizes(method.desc) >> 2;
+                int parameters = (method.access & Opcodes.ACC_STATIC) == 0 ? firstLocal : firstLocal - 1;
+                method.localVariables.removeIf(variable -> variable.index >= parameters && dispatchers.contains(variable.index) && !read.contains(variable.index));
+            }
             return remove.size();
         }
     }

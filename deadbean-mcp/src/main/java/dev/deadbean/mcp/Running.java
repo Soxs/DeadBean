@@ -15,6 +15,7 @@ final class Running implements Work {
     private final Connection.Channel channel;
     private final CountDownLatch cancelled = new CountDownLatch(1);
     private volatile Thread thread;
+    private volatile boolean endless;
     private String phase;
     private int phases = -1;
     private double sent = -1;
@@ -40,8 +41,16 @@ final class Running implements Work {
         Thread.interrupted();
     }
 
-    void awaitCancellation() throws InterruptedException {
-        cancelled.await();
+    /** @param connection its end ends the request, too */
+    void awaitCancellation(Connection connection) throws InterruptedException {
+        endless = true;
+        if (!connection.isLeaving()) {
+            cancelled.await();
+        }
+    }
+
+    boolean isEndless() {
+        return endless;
     }
 
     @Override

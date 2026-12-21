@@ -34,6 +34,7 @@ import dev.deadbean.workspace.Hierarchy;
 import dev.deadbean.workspace.Lookup;
 import dev.deadbean.workspace.Workspace;
 import dev.deadbean.workspace.WorkspaceEvent;
+import dev.deadbean.workspace.WorkspaceLoader;
 
 /** The desktop application. Brings the engine, the window and connected agents together. */
 public final class Workbench {
@@ -111,15 +112,7 @@ public final class Workbench {
     /** Everything that can wait until the window is there. */
     private void start(List<Path> files) {
         app.startPlugins(List.of());
-        try {
-            link = LocalLink.listen(app, server, wanted -> SwingUtilities.invokeLater(() -> {
-                open(wanted);
-                frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
-                frame.toFront();
-            }));
-        } catch (IOException e) {
-            app.log("Agents cannot reach this window: " + e.getMessage());
-        }
+        startLink();
         SwingUtilities.invokeLater(() -> {
             if (app.settings().get("mcp.http", false)) {
                 serveHttp(true);
@@ -129,6 +122,19 @@ public final class Workbench {
             }
             open(files);
         });
+    }
+
+    /** Lets agents and further starts of DeadBean find this window. */
+    void startLink() {
+        try {
+            link = LocalLink.listen(app, server, wanted -> SwingUtilities.invokeLater(() -> {
+                open(wanted);
+                frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
+                frame.toFront();
+            }));
+        } catch (IOException e) {
+            app.log("Agents cannot reach this window: " + e.getMessage());
+        }
     }
 
     // ---- opening
@@ -153,6 +159,10 @@ public final class Workbench {
         workspace.editable().forEach(container -> notes.addAll(container.notes()));
         if (!notes.isEmpty()) {
             app.log(workspace.name() + ": " + String.join("; ", notes));
+        }
+        if (workspace.primary().entry(WorkspaceLoader.ANDROID_CODE) != null) {
+            dialogs.offerPlugin(workspace, "android", "This is an Android app. DeadBean needs the Android plugin to read its code.");
+            return;
         }
         List<ClassEntry> classes = workspace.classes(false);
         if (classes.size() == 1) {

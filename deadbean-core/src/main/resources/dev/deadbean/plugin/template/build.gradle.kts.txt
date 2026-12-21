@@ -10,10 +10,15 @@ java {
 
 repositories {
     mavenCentral()
-    maven("https://jitpack.io")
+    // DeadBean itself comes straight from its releases.
+    ivy("https://github.com/Soxs/DeadBean/releases/download") {
+        patternLayout { artifact("v[revision]/[module]-[revision](-[classifier]).[ext]") }
+        metadataSources { artifact() }
+        content { includeGroup("dev.deadbean") }
+    }
 }
 
 dependencies {
     // Only needed to compile. DeadBean provides these classes when the plugin runs.
-    compileOnly("com.github.Soxs.DeadBean:deadbean-core:v@VERSION@")
+    compileOnly("dev.deadbean:deadbean:@VERSION@")
 }

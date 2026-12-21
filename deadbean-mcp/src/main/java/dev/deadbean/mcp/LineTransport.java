@@ -3,6 +3,7 @@ package dev.deadbean.mcp;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -15,10 +16,14 @@ import com.google.gson.JsonParser;
 
 /** One JSON message per line, over standard input and output or any other pair of streams. */
 public final class LineTransport {
+    /** How long requests may still run after the client has stopped sending. */
+    static final Duration GRACE = Duration.ofSeconds(10);
+
     private final McpServer server;
     private final LineQueue in;
     private final OutputStream out;
     private final Access limit;
+    Duration grace = GRACE;
 
     /** @param limit the most this client may do, whatever the server allows */
     public LineTransport(McpServer server, LineQueue in, OutputStream out, Access limit) {
@@ -46,7 +51,10 @@ public final class LineTransport {
                     receive(line, connection, workers);
                 }
             }
-            // The client hung up, so nobody is waiting for what is still running.
+            // Requests may come from a file or a script that has nothing more to say, but still wants the answers.
+            connection.leaving();
+            workers.shutdown();
+            workers.awaitTermination(grace.toMillis(), TimeUnit.MILLISECONDS);
             server.disconnected(connection);
             workers.shutdownNow();
             workers.awaitTermination(2, TimeUnit.SECONDS);

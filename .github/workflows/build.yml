@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The tests of the workbench need a display. Linux gets an imaginary one.
+      DISPLAY_FOR: ${{ matrix.os == 'ubuntu-latest' && 'xvfb-run --auto-servernum' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build and test
+        run: $DISPLAY_FOR ./gradlew build release
+      - name: Use the finished jar
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          $DISPLAY_FOR .github/smoke-test.sh java -jar "$PWD/build/release/deadbean-$version.jar"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ matrix.os }}
+          path: '**/build/reports/tests'
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: deadbean
+          path: build/release

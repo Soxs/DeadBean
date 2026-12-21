@@ -1,0 +1,11 @@
+{
+  "id": "android",
+  "name": "Android support",
+  "version": "1.0.0",
+  "main": "dev.deadbean.android.AndroidPlugin",
+  "api": 1,
+  "description": "Opens Android apps (APK) and DEX files, with a readable manifest and a summary of permissions and entry points",
+  "author": "DeadBean",
+  "homepage": "https://github.com/Soxs/DeadBean/tree/main/plugins/android",
+  "license": "MIT"
+}

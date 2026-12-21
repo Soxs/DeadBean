@@ -8,7 +8,7 @@ import java.util.List;
 
 /** The documentation that comes with the program, one Markdown text per topic. */
 public final class Guides {
-    private static final List<String> TOPICS = List.of("assembly", "query-language", "deobfuscation", "scripts", "plugins");
+    private static final List<String> TOPICS = List.of("workbench", "command-line", "agents", "assembly", "query-language", "deobfuscation", "scripts", "plugins");
 
     private Guides() {
     }

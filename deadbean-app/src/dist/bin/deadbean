@@ -1,0 +1,20 @@
+#!/bin/sh
+# Starts DeadBean. Finds a suitable Java by itself when the default one is too old.
+link="$0"
+while [ -L "$link" ]; do
+    target=$(readlink "$link")
+    case "$target" in
+        /*) link="$target" ;;
+        *) link="$(dirname "$link")/$target" ;;
+    esac
+done
+home=$(cd "$(dirname "$link")/.." && pwd)
+if [ -n "$JAVA_HOME" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+    java="$JAVA_HOME/bin/java"
+elif command -v java >/dev/null 2>&1; then
+    java=java
+else
+    echo "DeadBean needs Java 21 or newer. Get it from https://adoptium.net" >&2
+    exit 1
+fi
+exec "$java" -jar "$home/lib/deadbean.jar" "$@"

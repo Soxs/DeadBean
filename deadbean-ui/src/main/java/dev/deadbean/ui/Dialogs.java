@@ -47,6 +47,8 @@ import dev.deadbean.decompile.SourceExporter;
 import dev.deadbean.mapping.MappingFormat;
 import dev.deadbean.mapping.Mappings;
 import dev.deadbean.mapping.NameGenerator;
+import dev.deadbean.plugin.PluginManager;
+import dev.deadbean.plugin.PluginSource;
 import dev.deadbean.project.ProjectFile;
 import dev.deadbean.search.SearchService;
 import dev.deadbean.util.Names;
@@ -401,6 +403,26 @@ final class Dialogs {
                     return new JButton[] {attach, Swing.button("Refresh", refresh), Swing.button("Cancel", dialog::dispose)};
                 }).setVisible(true);
         refresh.run();
+    }
+
+    /** Offers a plugin that a program needs, and opens the program again once it is there. */
+    void offerPlugin(Workspace workspace, String id, String reason) {
+        if (messages != null) {
+            messages.accept(id, reason);
+            return;
+        }
+        int answer = JOptionPane.showConfirmDialog(bench.frame, reason + "\nInstall it from the catalog now?", workspace.name(), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        Path file = workspace.primary().origin();
+        if (answer == JOptionPane.YES_OPTION) {
+            bench.tasks.run("Installing the plugin", work -> PluginSource.install(bench.app, id), plugin -> {
+                if (plugin.state() == PluginManager.State.FAILED) {
+                    message(plugin.info().name() + " does not start", plugin.problem());
+                } else if (file != null) {
+                    bench.app.close(workspace);
+                    bench.open(List.of(file));
+                }
+            });
+        }
     }
 
     // ---- names
