@@ -1,0 +1,42 @@
+[versions]
+asm = "9.11.1"
+cfr = "0.152"
+vineflower = "1.12.0"
+procyon = "0.6.0"
+ecj = "3.47.0"
+gson = "2.15.0"
+picocli = "4.7.7"
+flatlaf = "3.8"
+rsyntaxtextarea = "4.1.0"
+autocomplete = "4.0.0"
+jetbrains-mono = "2.304"
+junit = "5.13.4"
+junit-platform = "1.13.4"
+shadow = "9.6.1"
+dex2jar = "2.4.39"
+
+[libraries]
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
+asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }
+asm-analysis = { module = "org.ow2.asm:asm-analysis", version.ref = "asm" }
+asm-commons = { module = "org.ow2.asm:asm-commons", version.ref = "asm" }
+asm-util = { module = "org.ow2.asm:asm-util", version.ref = "asm" }
+cfr = { module = "org.benf:cfr", version.ref = "cfr" }
+vineflower = { module = "org.vineflower:vineflower", version.ref = "vineflower" }
+procyon = { module = "org.bitbucket.mstrobel:procyon-compilertools", version.ref = "procyon" }
+ecj = { module = "org.eclipse.jdt:ecj", version.ref = "ecj" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+picocli = { module = "info.picocli:picocli", version.ref = "picocli" }
+flatlaf = { module = "com.formdev:flatlaf", version.ref = "flatlaf" }
+rsyntaxtextarea = { module = "com.fifesoft:rsyntaxtextarea", version.ref = "rsyntaxtextarea" }
+autocomplete = { module = "com.fifesoft:autocomplete", version.ref = "autocomplete" }
+jetbrains-mono = { module = "com.formdev:flatlaf-fonts-jetbrains-mono", version.ref = "jetbrains-mono" }
+dex2jar = { module = "de.femtopedia.dex2jar:dex-translator", version.ref = "dex2jar" }
+junit = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
+
+[bundles]
+asm = ["asm", "asm-tree", "asm-analysis", "asm-commons", "asm-util"]
+
+[plugins]
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.jar binary
+*.class binary
+*.apk binary
+*.dex binary
