@@ -69,6 +69,11 @@ public final class Mappings {
         return this;
     }
 
+    /** Takes a new name back. */
+    void forget(Member member) {
+        (member.isMethod() ? methods : fields).remove(member);
+    }
+
     public Map<String, String> classes() {
         return Collections.unmodifiableMap(classes);
     }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Uses a finished DeadBean the way people do, to see that nothing was forgotten when it was packed.
 # Usage: smoke-test.sh <command that starts DeadBean>
+#   JDK=no        the Java that runs it is only a runtime, which cannot attach to other programs
+#   WORKBENCH=no  do not open a window
 set -euo pipefail
 
 bean=("$@")
@@ -65,7 +67,9 @@ public class Answer {
 END
 expect "changed get" patch demo/Answer.class Answer.java -o Patched.class
 expect "43" run Patched.class Answer.get
-expect "" jvm list
+if [[ ${JDK:-yes} == yes ]]; then
+    expect "" jvm list
+fi
 expect "hello" plugin new hello
 expect "" plugin build hello --install
 expect "hello" plugin list

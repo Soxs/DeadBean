@@ -25,6 +25,7 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InnerClassNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -84,7 +85,11 @@ public final class SourcePatcher {
         int version = workspace.resolve(outermost).info().major();
         List<Diagnostic> problems = null;
         if (edit.toCompile != null) {
-            CompileService.Output output = compiler.compile(Map.of(outermost, edit.stubbed()), workspace, version, work);
+            Set<Integer> withoutImports = new TreeSet<>();
+            CompileService.Output output = compiler.compile(Map.of(outermost, edit.stubbed(withoutImports)), workspace, version, work);
+            while (!output.ok() && withoutImports.addAll(edit.faultyImports(output.diagnostics()))) {
+                output = compiler.compile(Map.of(outermost, edit.stubbed(withoutImports)), workspace, version, work);
+            }
             if (output.ok()) {
                 try {
                     return graft(workspace, original, edit, output);
@@ -92,7 +97,19 @@ public final class SourcePatcher {
                     problems = null;
                 }
             } else {
+                CompileService.Output partial = compiler.compileDespiteErrors(Map.of(outermost, edit.stubbed(withoutImports)), workspace, version, work);
+                if (partial.classes().containsKey(outermost) && partial.diagnostics().stream().noneMatch(problem -> problem.isError() && edit.isEdited(problem.line()))) {
+                    List<Diagnostic> harmless = partial.diagnostics().stream().filter(problem -> !problem.isError()).toList();
+                    try {
+                        return graft(workspace, original, edit, new CompileService.Output(partial.classes(), harmless));
+                    } catch (Graft.NotPossible e) {
+                        // The mistakes are in something the edit needs.
+                    }
+                }
                 problems = output.diagnostics();
+                if (problems.stream().anyMatch(problem -> problem.isError() && edit.isEdited(problem.line()))) {
+                    problems = problems.stream().filter(problem -> edit.isEdited(problem.line())).toList();
+                }
             }
         }
         CompileService.Output output = compiler.compile(Map.of(outermost, edited), workspace, version, work);
@@ -144,8 +161,9 @@ public final class SourcePatcher {
         long length = member.strip().lines().count();
         List<Diagnostic> moved = result.diagnostics().stream().map(problem -> {
             int line = problem.line() - before;
-            return line < 1 || line > length ? problem
-                    : new Diagnostic(problem.severity(), line, problem.column(), problem.length(), problem.message(), problem.hint());
+            return line >= 1 && line <= length ? new Diagnostic(problem.severity(), line, problem.column(), problem.length(), problem.message(), problem.hint())
+                    : new Diagnostic(problem.severity(), 1, 1, 1, "Another part of the class does not compile (line " + problem.line() + "): " + problem.message(),
+                            "that is a mistake of the decompiler; another one may do better, and the assembler can make the change without it");
         }).toList();
         return new Result(result.classes(), result.removed(), result.changed(), moved, result.whole());
     }
@@ -217,7 +235,32 @@ public final class SourcePatcher {
             changed.add(member.node().name());
         }
         Graft.Outcome outcome = graft.finish();
+        requireComplete(outcome.classes(), originals);
         return new Result(outcome.classes(), outcome.removedClasses(), changed.stream().distinct().toList(), output.diagnostics(), false);
+    }
+
+    /** Refuses a result with methods that the compiler replaced because of mistakes in them, in whichever class they are. */
+    private static void requireComplete(Map<String, byte[]> classes, Map<String, ClassNode> originals) throws Graft.NotPossible {
+        for (Map.Entry<String, byte[]> type : classes.entrySet()) {
+            ClassNode node = new ClassNode(Opcodes.ASM9);
+            new ClassReader(type.getValue()).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            ClassNode original = originals.get(type.getKey());
+            for (MethodNode method : node.methods) {
+                MethodNode before = original == null ? null : ClassNodes.method(original, method.name, method.desc);
+                if (isPlaceholder(method) && (before == null || !isPlaceholder(before))) {
+                    throw new Graft.NotPossible("method " + method.name + " does not compile");
+                }
+            }
+        }
+    }
+
+    private static boolean isPlaceholder(MethodNode method) {
+        for (AbstractInsnNode insn : method.instructions) {
+            if (insn instanceof LdcInsnNode constant && constant.cst instanceof String text && text.startsWith(CompileService.PLACEHOLDER)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String owner(SourceEdit.Member member, Map<String, String> paths, Map<String, ClassNode> originals) throws Graft.NotPossible {

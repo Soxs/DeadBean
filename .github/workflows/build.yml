@@ -41,6 +41,16 @@ jobs:
         run: |
           version=$(sed -n 's/^version=//p' gradle.properties)
           $DISPLAY_FOR .github/smoke-test.sh java -jar "$PWD/build/release/deadbean-$version.jar"
+      # Most people have a runtime without a compiler, and maybe a newer one.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          java-package: jre
+      - name: Use it on a plain runtime
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          JDK=no $DISPLAY_FOR .github/smoke-test.sh java -jar "$PWD/build/release/deadbean-$version.jar"
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

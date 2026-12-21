@@ -3,6 +3,14 @@ package dev.deadbean.asm;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.lang.module.ModuleDescriptor;
+import java.net.URI;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +32,23 @@ class RoundTripTest {
         List<ClassEntry> classes = TestClasses.jdk(module, path);
         assertTrue(classes.size() > 100, "Too few classes to mean anything: " + classes.size());
         check(classes, TestClasses.of(RoundTripTest.class));
+    }
+
+    @Test
+    void moduleDeclarationsSurvive() throws Exception {
+        List<ClassEntry> modules = new ArrayList<>();
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(FileSystems.getFileSystem(URI.create("jrt:/")).getPath("/modules"))) {
+            for (Path folder : folders) {
+                modules.add(ClassEntry.of(Files.readAllBytes(folder.resolve("module-info.class"))));
+            }
+        }
+        assertTrue(modules.size() > 30, "Too few modules to mean anything: " + modules.size());
+        check(modules, TestClasses.of(RoundTripTest.class));
+        for (ClassEntry entry : modules) {
+            String text = Disassembler.disassemble(entry.node(), Disassembler.Options.DEFAULT, null).text();
+            byte[] assembled = Assembler.assemble(text, null, TestClasses.of(RoundTripTest.class).hierarchy(), false).bytes();
+            assertEquals(ModuleDescriptor.read(new ByteArrayInputStream(entry.bytes())), ModuleDescriptor.read(new ByteArrayInputStream(assembled)), "for Java itself, too");
+        }
     }
 
     /** Assembled output must also satisfy the JVM's own verifier, which checks the computed frames. */

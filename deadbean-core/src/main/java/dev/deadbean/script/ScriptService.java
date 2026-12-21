@@ -51,7 +51,8 @@ public final class ScriptService {
     }
 
     private static final String WRAPPER = "DeadBeanScript";
-    private static final Pattern IMPORT = Pattern.compile("(?m)^\\s*import\\s+(static\\s+)?[\\w.]+(\\.\\*)?\\s*;");
+    private static final Pattern IMPORT = Pattern.compile("(?m)^[ \\t]*import\\s+(static\\s+)?[\\w.]+(\\.\\*)?\\s*;");
+    private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;");
     /** Packages scripts use all the time. */
     private static final String IMPORTS = "import java.util.*; import java.util.function.*; import java.util.stream.*; import java.nio.file.*;"
             + " import dev.deadbean.*; import dev.deadbean.workspace.*; import dev.deadbean.analysis.*; import dev.deadbean.asm.*; import dev.deadbean.bytecode.*;"
@@ -70,12 +71,12 @@ public final class ScriptService {
      * @param workspace may be null when nothing is open
      */
     public Result run(String source, Workspace workspace, List<String> arguments, Work work) {
-        String className = className(source);
-        String text = className == null ? wrap(source) : source;
-        String name = className == null ? WRAPPER : className;
-        CompileService.Output compiled = app.compiler().compileForHost(Map.of(name.replace('.', '/'), text), List.of());
+        Prepared script = Prepared.of(source);
+        String name = script.className();
+        CompileService.Output compiled = app.compiler().compileForHost(Map.of(name.replace('.', '/'), script.text()), List.of());
+        List<Diagnostic> diagnostics = compiled.diagnostics().stream().map(script::locate).toList();
         if (!compiled.ok()) {
-            return new Result(List.of(), compiled.diagnostics(), null);
+            return new Result(List.of(), diagnostics, null);
         }
         List<String> output = Collections.synchronizedList(new ArrayList<>());
         ScriptContext context = new ScriptContext() {
@@ -116,30 +117,39 @@ public final class ScriptService {
         } catch (ReflectiveOperationException | LinkageError e) {
             failure = e;
         }
-        return new Result(List.copyOf(output), compiled.diagnostics(), failure);
+        return new Result(List.copyOf(output), diagnostics, failure);
     }
 
-    /** The class a script declares, or null when it consists of statements only. */
-    private static String className(String source) {
-        for (JavaOutline.Node node : JavaOutline.parse(source)) {
-            boolean runs = node.members().stream().anyMatch(member -> member.kind() == JavaOutline.Kind.METHOD && member.name().equals("run"));
-            if (node.kind() == JavaOutline.Kind.CLASS && runs) {
-                Matcher pack = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;").matcher(source);
-                return (pack.find() ? pack.group(1) + "." : "") + node.name();
+    /**
+     * A script as it is compiled. Every line stays where it was, so that errors point at the right place.
+     *
+     * @param line   where something was put in
+     * @param column where it begins
+     * @param length how long it is
+     */
+    private record Prepared(String className, String text, int line, int column, int length) {
+        static Prepared of(String source) {
+            for (JavaOutline.Node node : JavaOutline.parse(source)) {
+                boolean runs = node.members().stream().anyMatch(member -> member.kind() == JavaOutline.Kind.METHOD && member.name().equals("run"));
+                if (node.kind() == JavaOutline.Kind.CLASS && runs) {
+                    Matcher pack = PACKAGE.matcher(source);
+                    boolean named = pack.find();
+                    String before = named ? source.substring(0, pack.end()) : "";
+                    return new Prepared((named ? pack.group(1) + "." : "") + node.name(), before + IMPORTS + source.substring(before.length()),
+                            (int) before.chars().filter(c -> c == '\n').count() + 1, before.length() - before.lastIndexOf('\n'), IMPORTS.length());
+                }
             }
+            StringBuilder start = new StringBuilder(IMPORTS);
+            IMPORT.matcher(source).results().forEach(found -> start.append(' ').append(found.group().strip()));
+            start.append(" public class ").append(WRAPPER).append(" { public static void run(ScriptContext ctx) throws Exception { ");
+            return new Prepared(WRAPPER, start + IMPORT.matcher(source).replaceAll("") + "\n} }", 1, 1, start.length());
         }
-        return null;
-    }
 
-    /** Puts statements into a class without moving them to other lines, so that errors point at the right place. */
-    private static String wrap(String source) {
-        StringBuilder imports = new StringBuilder(IMPORTS);
-        Matcher matcher = IMPORT.matcher(source);
-        while (matcher.find()) {
-            imports.append(' ').append(matcher.group().strip());
+        /** The place in the text the author knows. */
+        Diagnostic locate(Diagnostic problem) {
+            boolean moved = problem.line() == line && problem.column() >= column + length;
+            return moved ? new Diagnostic(problem.severity(), line, problem.column() - length, problem.length(), problem.message(), problem.hint()) : problem;
         }
-        String statements = IMPORT.matcher(source).replaceAll("");
-        return imports + " public class " + WRAPPER + " { public static void run(ScriptContext ctx) throws Exception { " + statements + "\n} }";
     }
 
     private static final class ScriptLoader extends ClassLoader {

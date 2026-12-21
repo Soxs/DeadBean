@@ -85,6 +85,14 @@ class MappingApplierTest {
     }
 
     @Test
+    void textsThatNameAClassFollow() throws Exception {
+        Workspace program = Sources.compile(61, Map.of(), "package q; public class a { public static String test() { return \"q.a q/a.class\" + String.join(\" \", list()); }"
+                + " static String[] list() { return new String[] {\"q.a\", \"q/a\", \"/q/a.class\", \"a.class\", \"b.class\", \"a\", \"q.a.x\", \"./q/a\"}; } }");
+        MappingApplier.apply(program, new Mappings().renameClass("q.a", "q.Main"), "Rename", MappingApplier.Options.DEFAULT, Work.NONE);
+        assertEquals("q.a q/a.classq.Main q/Main /q/Main.class Main.class b.class a q.a.x ./q/a", WorkspaceLoaderForTests.run(program, "q/Main", "test"));
+    }
+
+    @Test
     void libraryMethodsKeepTheirNames() {
         MappingApplier.Result result = rename(new Mappings().mapMethod("p/b", "run", "()V", "go"));
         assertEquals(0, result.classesChanged());
@@ -97,6 +105,34 @@ class MappingApplierTest {
         assertEquals(0, result.classesChanged());
         assertEquals(2, result.warnings().size(), result.warnings().toString());
         assertTrue(result.warnings().get(0).contains("already a class p.b"));
+    }
+
+    /** Each of these would load without complaint, and then do something else. */
+    @Test
+    void newNamesNeverHideOrOverrideAnythingElse() throws Exception {
+        Workspace family = Sources.compile(61, Map.of(),
+                "package h; public interface Top { default int t() { return 1000; } }",
+                "package h; public class A { protected int a = 1; private int p = 3; int b() { return 5 * p; } int m() { return 100; } }",
+                "package h; public class B extends A implements Top { protected int c = 2; private int q = 4; int d() { return a * 10 + c + b() + q; }"
+                        + " public static int test() { B b = new B(); return b.d() + b.t() + b.m() + b.a; } }");
+        Object before = WorkspaceLoaderForTests.run(family, "h/B", "test");
+        MappingApplier.Result result = MappingApplier.apply(family, new Mappings()
+                .mapField("h/A", "a", "I", "same").mapField("h/B", "c", "I", "same")
+                .mapMethod("h/A", "b", "()I", "run").mapMethod("h/B", "d", "()I", "run")
+                .mapMethod("h/A", "m", "()I", "t")
+                .mapField("h/A", "p", "I", "own").mapField("h/B", "q", "I", "own"), "Rename", MappingApplier.Options.DEFAULT, Work.NONE);
+        assertEquals(before, WorkspaceLoaderForTests.run(family, "h/B", "test"));
+        assertEquals(3, result.warnings().size(), result.warnings()::toString);
+        assertTrue(result.warnings().contains("h.B.c keeps its name, because as same it would hide h.A.a"), result.warnings()::toString);
+        assertTrue(result.warnings().contains("h.B.d keeps its name, because as run it would override h.A.b"), result.warnings()::toString);
+        assertNotNull(family.find("h/B").entry().info().field("own", "I"), "private fields are nobody else's business");
+    }
+
+    @Test
+    void whatTheJvmLooksForKeepsItsName() throws Exception {
+        MappingApplier.Result result = rename(new Mappings().mapMethod("p/g", "values", "()[Lp/g;", "all"));
+        assertTrue(result.warnings().get(0).contains("The JVM looks for p.g.values"), result.warnings()::toString);
+        assertEquals(1, rename(new Mappings().mapMethod("p/a", "b", "()I", "hashCode")).warnings().size(), "it would override Object.hashCode");
     }
 
     @Test

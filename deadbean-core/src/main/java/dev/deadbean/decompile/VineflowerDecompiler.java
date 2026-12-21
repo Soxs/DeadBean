@@ -83,7 +83,7 @@ final class VineflowerDecompiler implements Decompiler {
             throw new IllegalStateException("Vineflower produced no output");
         }
         boolean positionsMatch = source.result.equals(tokenText[0]);
-        return new Output(source.result, positionsMatch ? symbols : List.of());
+        return positionsMatch ? DollarNames.correct(source.result, symbols, request.classes()) : new Output(source.result, List.of());
     }
 
     /** Collects what Vineflower knows about every name it printed. */

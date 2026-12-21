@@ -1,6 +1,7 @@
 package dev.deadbean.compile;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import dev.deadbean.asm.Diagnostic;
 import dev.deadbean.source.JavaLexer;
 import dev.deadbean.source.JavaOutline;
 import dev.deadbean.source.JavaOutline.Kind;
@@ -32,15 +34,24 @@ final class SourceEdit {
     final Set<String> staticInitializers = new HashSet<>();
     final boolean unchanged;
 
+    private final String before;
     private final String after;
     private final Set<Node> keep = new HashSet<>();
     private final List<Member> afterMembers = new ArrayList<>();
+    /** Paths of interfaces, whose fields are static without saying so. */
+    private final Set<String> interfaces = new HashSet<>();
 
     SourceEdit(String before, String after) {
+        this.before = before;
         this.after = after;
         List<Member> beforeMembers = new ArrayList<>();
         JavaOutline.parse(before).forEach(node -> collect(node, "", beforeMembers));
         JavaOutline.parse(after).forEach(node -> collect(node, "", afterMembers));
+        for (Member member : afterMembers) {
+            if (member.node().kind() == Kind.CLASS && (" " + member.node().header()).contains(" interface ")) {
+                interfaces.add(member.path() + "/" + member.node().name());
+            }
+        }
         unchanged = code(before).equals(code(after));
         toCompile = sameShape(beforeMembers, before) ? compare(beforeMembers, before) : null;
     }
@@ -138,7 +149,7 @@ final class SourceEdit {
 
     private void noteInitializer(Member member, Set<String> constructors) {
         Node node = member.node();
-        boolean isStatic = (" " + node.header() + " ").contains(" static ") || node.name().equals("static") && node.kind() == Kind.INITIALIZER;
+        boolean isStatic = isStatic(member);
         if (node.kind() == Kind.INITIALIZER || node.kind() == Kind.FIELD && node.header().contains("=")) {
             if (isStatic) {
                 staticInitializers.add(member.path());
@@ -146,6 +157,12 @@ final class SourceEdit {
                 constructors.add(member.path());
             }
         }
+    }
+
+    private boolean isStatic(Member member) {
+        Node node = member.node();
+        return (" " + node.header() + " ").contains(" static ") || node.name().equals("static") && node.kind() == Kind.INITIALIZER
+                || node.kind() == Kind.FIELD && interfaces.contains(member.path());
     }
 
     /** Members by path and header. Initializer blocks have no name, so they are numbered. */
@@ -168,20 +185,104 @@ final class SourceEdit {
         return index;
     }
 
-    /** The edited source with every unedited body emptied. Line numbers stay the same. */
-    String stubbed() {
-        StringBuilder text = new StringBuilder(after);
-        List<Member> withBodies = afterMembers.stream()
-                .filter(member -> member.node().hasBody() && !keep.contains(member.node()))
-                .filter(member -> member.node().kind() == Kind.METHOD || member.node().kind() == Kind.INITIALIZER)
-                .toList();
-        // From the end, so that earlier positions stay valid.
-        for (int i = withBodies.size() - 1; i >= 0; i--) {
-            Node node = withBodies.get(i).node();
-            String body = after.substring(node.bodyStart(), node.end());
-            text.replace(node.bodyStart(), node.end(), stub(node, body));
+    private record Cut(int start, int end, String text) {
+    }
+
+    /**
+     * The edited source with everything emptied that was not edited. Line numbers stay the same.
+     *
+     * @param withoutImports lines with imports to leave out
+     */
+    String stubbed(Set<Integer> withoutImports) {
+        List<Cut> cuts = new ArrayList<>();
+        for (Member member : afterMembers) {
+            Node node = member.node();
+            boolean hasCode = node.kind() == Kind.METHOD || node.kind() == Kind.INITIALIZER;
+            if (hasCode && node.hasBody() && !keep.contains(node)) {
+                cuts.add(new Cut(node.bodyStart(), node.end(), stub(node, after.substring(node.bodyStart(), node.end()))));
+            } else if (node.kind() == Kind.FIELD && !(isStatic(member) ? staticInitializers : implicitConstructors).contains(member.path())) {
+                Cut cut = withoutValue(node);
+                if (cut != null) {
+                    cuts.add(cut);
+                }
+            }
         }
+        int line = 1;
+        for (int start = 0; start < after.length(); line++) {
+            int end = after.indexOf('\n', start) < 0 ? after.length() : after.indexOf('\n', start);
+            if (withoutImports.contains(line)) {
+                cuts.add(new Cut(start, end, ""));
+            }
+            start = end + 1;
+        }
+        cuts.sort(Comparator.comparingInt(Cut::start).reversed());
+        StringBuilder text = new StringBuilder(after);
+        // From the end, so that earlier positions stay valid.
+        cuts.forEach(cut -> text.replace(cut.start(), cut.end(), cut.text()));
         return text.toString();
+    }
+
+    /** Replaces what a field starts with, unless it is a simple constant that other code may need. */
+    private Cut withoutValue(Node field) {
+        List<JavaLexer.Token> tokens = JavaLexer.tokenize(after.substring(field.start(), field.end())).stream()
+                .filter(token -> token.kind() != JavaLexer.Kind.COMMENT).toList();
+        int depth = 0;
+        int equals = -1;
+        for (int i = 0; i < tokens.size() && equals < 0; i++) {
+            depth += tokens.get(i).is("(") ? 1 : tokens.get(i).is(")") ? -1 : 0;
+            equals = depth == 0 && tokens.get(i).is("=") ? i : -1;
+        }
+        if (equals < 2) {
+            return null;
+        }
+        List<JavaLexer.Token> value = tokens.subList(equals + 1, tokens.size() - 1);
+        if (value.isEmpty() || isSimple(value)) {
+            return null;
+        }
+        int start = field.start() + value.get(0).start();
+        int end = field.start() + value.get(value.size() - 1).end();
+        String nothing = switch (tokens.get(equals - 2).text()) {
+            // Not a plain 0 or false: the compiler would copy such a constant to wherever the field is used.
+            case "boolean" -> "(Boolean) null";
+            case "char" -> "(Character) null";
+            case "int" -> "(Integer) null";
+            case "byte", "short", "long", "float", "double" -> {
+                String type = tokens.get(equals - 2).text();
+                yield "(" + Character.toUpperCase(type.charAt(0)) + type.substring(1) + ") null";
+            }
+            default -> "null";
+        };
+        return new Cut(start, end, nothing + "\n".repeat((int) lines(after.substring(start, end))));
+    }
+
+    /** Literals, names and operators. Anything that calls or creates something is not simple. */
+    private static boolean isSimple(List<JavaLexer.Token> value) {
+        for (int i = 0; i < value.size(); i++) {
+            JavaLexer.Token token = value.get(i);
+            boolean call = token.is("(") && i > 0 && value.get(i - 1).kind() == JavaLexer.Kind.WORD;
+            if (call || token.is("new") || token.is("{") || token.is("[") || token.is("->") || token.is("::") || token.is(",") || token.is("class")
+                    || token.is("switch") || token.is("instanceof")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Lines with imports that do not compile. Decompilers sometimes add ones that are not needed, or not allowed. */
+    Set<Integer> faultyImports(List<Diagnostic> problems) {
+        return problems.stream().filter(Diagnostic::isError).map(Diagnostic::line).filter(line -> isImport(line, false)).collect(Collectors.toSet());
+    }
+
+    /** Whether a line belongs to something that was edited or has to be compiled together with it. */
+    boolean isEdited(int line) {
+        return isImport(line, true) || afterMembers.stream().filter(member -> keep.contains(member.node()) || changedFields.contains(member))
+                .map(member -> lines(member.node())).anyMatch(range -> line >= range[0] && line <= range[1]);
+    }
+
+    /** @param added whether to look for imports that were not there before, or for those that were */
+    private boolean isImport(int line, boolean added) {
+        String text = after.lines().skip(line - 1L).findFirst().orElse("").strip();
+        return text.startsWith("import ") && before.lines().map(String::strip).noneMatch(text::equals) == added;
     }
 
     private static String stub(Node node, String body) {

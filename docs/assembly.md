@@ -80,6 +80,25 @@ The declaration works as in Java: `class`, `interface`, `@interface`, `enum`, `r
 
 Annotations look like Java. `@~` instead of `@` marks one that is stored in the class but not visible to reflection.
 
+## Modules
+
+The `module-info` class describes a module, in the words of Java:
+
+```asm
+open module com.example.app {
+    .module-version "1.2"
+    .main-class com.example.app.Main
+    requires mandated java.base "21"
+    requires transitive java.desktop
+    exports com.example.app
+    exports com.example.app.internal to com.example.tests, com.example.tools
+    uses com.example.app.Plugin
+    provides com.example.app.Plugin with com.example.app.DefaultPlugin
+}
+```
+
+A text after `requires` is the version the module was compiled against. `.package a.b` lists a package that is not exported.
+
 ## Fields
 
 ```asm
@@ -101,6 +120,7 @@ methods have no body.
 | `.var count : int A..B` | Name and type of a variable, for debuggers. The range is optional |
 | `.signature "..."` | Generic signature |
 | `.parameter final name` | An entry of the MethodParameters attribute |
+| `.annotable visible 2` | Only the last two parameters have a place for annotations. Compilers write this for enums and inner classes |
 
 Handlers are tried in the order in which they are written.
 

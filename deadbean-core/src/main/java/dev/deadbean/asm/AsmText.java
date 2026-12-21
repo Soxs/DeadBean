@@ -107,6 +107,16 @@ final class AsmText {
         return text.toString();
     }
 
+    /** Flags of the statements in a module declaration. */
+    static final Map<String, Integer> MODULE_FLAGS = new LinkedHashMap<>();
+
+    static {
+        MODULE_FLAGS.put("synthetic", Opcodes.ACC_SYNTHETIC);
+        MODULE_FLAGS.put("mandated", Opcodes.ACC_MANDATED);
+        MODULE_FLAGS.put("static", Opcodes.ACC_STATIC_PHASE);
+        MODULE_FLAGS.put("transitive", Opcodes.ACC_TRANSITIVE);
+    }
+
     static String mnemonic(int opcode) {
         return Printer.OPCODES[opcode].toLowerCase();
     }
@@ -131,7 +141,7 @@ final class AsmText {
         }
         for (int i = 0; i < name.length(); ) {
             int c = name.codePointAt(i);
-            boolean hyphen = c == '-' && name.charAt(i + 1) != '>' && name.charAt(i + 1) != '-';
+            boolean hyphen = c == '-' && Character.isJavaIdentifierPart(name.charAt(i + 1));
             if (!hyphen && !(Character.isJavaIdentifierPart(c) && isVisible(c))) {
                 return false;
             }

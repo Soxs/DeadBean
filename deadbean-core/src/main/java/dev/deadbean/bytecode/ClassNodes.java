@@ -11,6 +11,7 @@ import dev.deadbean.workspace.Hierarchy;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassTooLargeException;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.LimitExceededException;
 import org.objectweb.asm.MethodTooLargeException;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -58,6 +59,13 @@ public final class ClassNodes {
         }
     }
 
+    /**
+     * What computing the frames of one method may cost. ASM allows 10 MB and 100 million steps, which is too little for
+     * the largest methods of real programs. This is a few seconds of work, so methods made to waste time still fail.
+     */
+    private static final int MOST_FRAME_BYTES = 256 << 20;
+    private static final long MOST_FRAME_OPERATIONS = 4_000_000_000L;
+
     /** Compiles one method on its own so that frames can be computed, and reads the result back. */
     private static MethodNode withFrames(ClassNode owner, MethodNode method, Hierarchy hierarchy) {
         ClassNode single = new ClassNode(Opcodes.ASM9);
@@ -81,8 +89,11 @@ public final class ClassNodes {
                 return hierarchy.commonSuper(a, b);
             }
         };
+        writer.setComputeLimits(MOST_FRAME_BYTES, MOST_FRAME_OPERATIONS);
         try {
             single.accept(writer);
+        } catch (LimitExceededException e) {
+            throw new IllegalArgumentException("Method " + method.name + method.desc + " is too complicated to compute its frames", e);
         } catch (MethodTooLargeException e) {
             throw new IllegalArgumentException("Method " + method.name + " is too large: " + e.getCodeSize()
                     + " bytes, and the limit is 65535", e);

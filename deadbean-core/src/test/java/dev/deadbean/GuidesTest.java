@@ -62,7 +62,7 @@ class GuidesTest {
     Stream<DynamicTest> assemblyAssembles() {
         return blocks("assembly", "asm").stream().map(text -> DynamicTest.dynamicTest(text.lines().findFirst().orElse(""), () -> {
             var original = Assembler.assemble("public class t.A {\n}", null, TestClasses.of(Counter.class).hierarchy(), false).node();
-            boolean whole = text.contains("class ");
+            boolean whole = Assembler.declaredClass(text) != null;
             var result = Assembler.assemble(text, whole ? null : original, TestClasses.of(Counter.class).hierarchy(), false);
             assertTrue(result.ok(), () -> result.diagnostics().toString());
         }));

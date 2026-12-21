@@ -1,13 +1,15 @@
 package dev.deadbean.mapping;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -17,6 +19,7 @@ import dev.deadbean.util.Parallel;
 import dev.deadbean.util.Work;
 import dev.deadbean.workspace.ClassEntry;
 import dev.deadbean.workspace.ClassInfo;
+import dev.deadbean.workspace.Container;
 import dev.deadbean.workspace.Hierarchy;
 import dev.deadbean.workspace.MemberInfo;
 import dev.deadbean.workspace.Workspace;
@@ -372,12 +375,27 @@ public final class NameGenerator {
     }
 
     private void nameFields(List<ClassEntry> classes) {
-        for (ClassEntry entry : classes) {
+        Hierarchy hierarchy = workspace.hierarchy();
+        // Ancestors first, so that nothing hides one of their fields.
+        for (ClassEntry entry : classes.stream().sorted(Comparator.comparingInt(type -> hierarchy.ancestors(type.name()).size())).toList()) {
             Hints hint = hints.get(entry.name());
             Set<String> taken = new HashSet<>();
             entry.info().fields().forEach(field -> taken.add(field.name()));
+            for (String ancestor : hierarchy.ancestors(entry.name())) {
+                ClassEntry parent = workspace.resolve(ancestor);
+                for (MemberInfo field : parent == null ? List.<MemberInfo>of() : parent.info().fields()) {
+                    if ((field.access() & Opcodes.ACC_PRIVATE) == 0) {
+                        String renamed = mappings.field(ancestor, field.name(), field.desc());
+                        taken.add(renamed == null ? field.name() : renamed);
+                    }
+                }
+            }
             Map<String, Integer> counters = new HashMap<>();
             for (MemberInfo field : entry.info().fields()) {
+                if (field.name().startsWith("serial")) {
+                    // serialVersionUID and serialPersistentFields are found by their names.
+                    continue;
+                }
                 String key = field.name() + ' ' + field.desc();
                 String found = hint == null ? null : hint.fields().get(key);
                 if (found != null && !found.equals(field.name()) && shouldRenameMember(entry, field.name())) {
@@ -425,62 +443,80 @@ public final class NameGenerator {
     }
 
     private void nameMethods(List<ClassEntry> classes) {
-        Map<String, Integer> counters = new HashMap<>();
-        Map<String, Set<String>> takenIn = new TreeMap<>();
+        OverrideGroups groups = new OverrideGroups(workspace);
+        Set<Set<ClassEntry>> kept = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<String, Set<String>> chosen = new HashMap<>();
+        int number = 0;
         for (ClassEntry entry : classes) {
-            Hints hint = hints.get(entry.name());
             for (MemberInfo method : entry.info().methods()) {
-                boolean skip = method.name().startsWith("<") || !shouldRenameMember(entry, method.name()) || isEntryPoint(method)
+                boolean skip = method.name().startsWith("<") || !shouldRenameMember(entry, method.name())
                         || mappings.method(entry.name(), method.name(), method.desc()) != null;
                 if (skip) {
                     continue;
                 }
-                // Overrides get the name of the topmost declaration, so that the numbers do not run away.
-                Hierarchy.Declaration top = topmost(entry, method);
-                if (workspace.find(top.owner().name()) == null) {
+                Set<ClassEntry> group = groups.of(new Hierarchy.Declaration(entry, method));
+                if (kept.contains(group)) {
                     continue;
                 }
-                String known = mappings.method(top.owner().name(), method.name(), method.desc());
-                if (known != null) {
-                    mappings.mapMethod(entry.name(), method.name(), method.desc(), known);
+                if (group.stream().anyMatch(owner -> !isEditable(owner) || isCalledByName(owner, method))) {
+                    kept.add(group);
                     continue;
                 }
-                Set<String> taken = takenIn.computeIfAbsent(entry.name(), k -> new HashSet<>());
-                String getter = hint == null ? null : hint.getters().get(method.name() + method.desc());
-                String name = null;
-                if (getter != null) {
-                    int space = getter.indexOf(' ');
-                    String field = mappings.field(entry.name(), getter.substring(0, space), getter.substring(space + 1));
-                    if (field != null) {
-                        String prefix = getter.endsWith(" Z") ? "is" : "get";
-                        name = prefix + Character.toUpperCase(field.charAt(0)) + field.substring(1);
-                    }
+                String name = getterName(group, method);
+                if (name == null || !isFree(group, name, method.desc(), chosen)) {
+                    name = "method" + ++number;
                 }
-                if (name == null || !taken.add(name + method.desc()) || entry.info().method(name, method.desc()) != null) {
-                    name = "method" + counters.merge("method", 1, Integer::sum);
+                for (ClassEntry owner : group) {
+                    mappings.mapMethod(owner.name(), method.name(), method.desc(), name);
+                    chosen.computeIfAbsent(owner.name(), key -> new HashSet<>()).add(name + method.desc());
                 }
-                mappings.mapMethod(top.owner().name(), method.name(), method.desc(), name);
-                mappings.mapMethod(entry.name(), method.name(), method.desc(), name);
             }
         }
     }
 
-    private static boolean isEntryPoint(MemberInfo method) {
-        return method.name().equals("main") || (method.access() & Opcodes.ACC_NATIVE) != 0;
+    private boolean isEditable(ClassEntry entry) {
+        Workspace.Location location = workspace.find(entry.name());
+        return location != null && location.container().role() != Container.Role.LIBRARY;
     }
 
-    private Hierarchy.Declaration topmost(ClassEntry entry, MemberInfo method) {
-        Hierarchy.Declaration top = new Hierarchy.Declaration(entry, method);
-        if ((method.access() & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) != 0) {
-            return top;
-        }
-        for (String ancestor : workspace.hierarchy().ancestors(entry.name())) {
-            ClassEntry parent = workspace.resolve(ancestor);
-            MemberInfo declared = parent == null ? null : parent.info().method(method.name(), method.desc());
-            if (declared != null && (declared.access() & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) == 0) {
-                top = new Hierarchy.Declaration(parent, declared);
+    /** {@code getUsername} for a method that only returns the field {@code username}. */
+    private String getterName(Set<ClassEntry> group, MemberInfo method) {
+        for (ClassEntry owner : group) {
+            Hints hint = hints.get(owner.name());
+            String getter = hint == null ? null : hint.getters().get(method.name() + method.desc());
+            if (getter != null) {
+                int space = getter.indexOf(' ');
+                String field = mappings.field(owner.name(), getter.substring(0, space), getter.substring(space + 1));
+                if (field != null) {
+                    return (getter.endsWith(" Z") ? "is" : "get") + Character.toUpperCase(field.charAt(0)) + field.substring(1);
+                }
             }
         }
-        return top;
+        return null;
+    }
+
+    /** Whether no class above or below uses the name, because then the methods would override each other. */
+    private boolean isFree(Set<ClassEntry> group, String name, String desc, Map<String, Set<String>> chosen) {
+        Hierarchy hierarchy = workspace.hierarchy();
+        for (ClassEntry owner : group) {
+            Set<String> related = new HashSet<>(hierarchy.ancestors(owner.name()));
+            related.addAll(hierarchy.descendants(owner.name()));
+            related.add(owner.name());
+            for (String type : related) {
+                ClassEntry entry = workspace.resolve(type);
+                if (chosen.getOrDefault(type, Set.of()).contains(name + desc) || entry != null && entry.info().method(name, desc) != null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Methods that the JVM or the serialization mechanism look for, and that are not declared in any superclass. */
+    private static boolean isCalledByName(ClassEntry owner, MemberInfo method) {
+        return switch (method.name()) {
+            case "main", "premain", "agentmain", "readObject", "writeObject", "readObjectNoData", "readResolve", "writeReplace" -> true;
+            default -> (method.access() & Opcodes.ACC_NATIVE) != 0 || MappingApplier.isFoundByName(owner, method);
+        };
     }
 }

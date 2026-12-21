@@ -4,15 +4,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
@@ -70,10 +69,12 @@ public final class MappingApplier {
     private final Hierarchy hierarchy;
     private final Mappings effective = new Mappings();
     private final Set<String> warnings = new LinkedHashSet<>();
+    private final OverrideGroups groups;
 
     private MappingApplier(Workspace workspace) {
         this.workspace = workspace;
         this.hierarchy = workspace.hierarchy();
+        this.groups = new OverrideGroups(workspace);
     }
 
     // ---- planning
@@ -85,6 +86,7 @@ public final class MappingApplier {
         applier.planFields(requested);
         applier.planMethods(requested);
         applier.planRecords();
+        applier.takeBackConflicts();
         return new Plan(applier.effective, List.copyOf(applier.warnings));
     }
 
@@ -201,7 +203,15 @@ public final class MappingApplier {
                 warnings.add("'" + to + "' is not a possible method name, so " + label + " keeps its name");
                 return;
             }
-            Set<ClassEntry> group = overrideGroup(declaration);
+            if (to.equals(effective.method(declaration.owner().name(), member.name(), member.desc()))) {
+                // Planned together with another method of its group.
+                return;
+            }
+            if (isFoundByName(declaration.owner(), declaration.member())) {
+                warnings.add("The JVM looks for " + label + " by its name, so it keeps it");
+                return;
+            }
+            Set<ClassEntry> group = groups.of(declaration);
             for (ClassEntry entry : group) {
                 if (!isEditable(entry.name())) {
                     warnings.add(label + " implements " + Names.dotted(entry.name()) + "." + member.name() + " from a library and keeps its name");
@@ -226,6 +236,53 @@ public final class MappingApplier {
         });
     }
 
+    /** The two methods every enum has, which {@code EnumMap}, switches and many others rely on. */
+    static boolean isFoundByName(ClassEntry owner, MemberInfo method) {
+        return owner.info().isEnum() && (method.name().equals("values") && method.desc().equals("()[L" + owner.name() + ";")
+                || method.name().equals("valueOf") && method.desc().equals("(Ljava/lang/String;)L" + owner.name() + ";"));
+    }
+
+    private void takeBackConflicts() {
+        Set<String> changed = null;
+        while (true) {
+            Map<Mappings.Member, String> conflicts = NameConflicts.find(workspace, effective, changed);
+            if (conflicts.isEmpty()) {
+                return;
+            }
+            // Every member that gets its old name back can stand in the way of another one.
+            changed = new TreeSet<>();
+            for (Map.Entry<Mappings.Member, String> conflict : conflicts.entrySet()) {
+                Mappings.Member member = conflict.getKey();
+                String to = (member.isMethod() ? effective.methods() : effective.fields()).get(member);
+                if (to != null) {
+                    warnings.add(Names.dotted(member.owner()) + "." + member.name() + " keeps its name, because as " + to + " it " + conflict.getValue());
+                    takeBack(member, changed);
+                }
+            }
+        }
+    }
+
+    private void takeBack(Mappings.Member member, Set<String> changed) {
+        ClassEntry owner = workspace.resolve(member.owner());
+        if (!member.isMethod()) {
+            effective.forget(member);
+            changed.add(member.owner());
+            MemberInfo accessor = owner.info().isRecord() ? owner.info().method(member.name(), "()" + member.desc()) : null;
+            if (accessor != null && effective.method(member.owner(), accessor.name(), accessor.desc()) != null) {
+                takeBack(new Mappings.Member(member.owner(), accessor.name(), accessor.desc()), changed);
+            }
+            return;
+        }
+        for (ClassEntry entry : groups.of(new Hierarchy.Declaration(owner, owner.info().method(member.name(), member.desc())))) {
+            effective.forget(new Mappings.Member(entry.name(), member.name(), member.desc()));
+            changed.add(entry.name());
+            Mappings.Member field = new Mappings.Member(entry.name(), member.name(), member.desc().substring(member.desc().indexOf(')') + 1));
+            if (entry.info().isRecord() && member.desc().startsWith("()")) {
+                effective.forget(field);
+            }
+        }
+    }
+
     /** Names of one or two letters come from an obfuscator, never from a library. */
     private void warnAboutMissingParents(ClassEntry entry, String method) {
         if (method.length() > 2 && !hierarchy.isComplete(entry.name())) {
@@ -233,38 +290,6 @@ public final class MappingApplier {
             warnings.add(Names.dotted(entry.name()) + "." + method + " may implement something from " + Names.dotted(parent)
                     + ", which is missing; add that library to be sure");
         }
-    }
-
-    /** Every class whose version of the method must keep the same name for overriding to work. */
-    private Set<ClassEntry> overrideGroup(Hierarchy.Declaration start) {
-        Set<ClassEntry> group = new LinkedHashSet<>();
-        group.add(start.owner());
-        MemberInfo method = start.member();
-        if ((method.access() & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) != 0) {
-            return group;
-        }
-        Deque<ClassEntry> queue = new ArrayDeque<>(group);
-        Set<String> visited = new HashSet<>();
-        while (!queue.isEmpty()) {
-            ClassEntry current = queue.poll();
-            Set<String> related = new LinkedHashSet<>(hierarchy.ancestors(current.name()));
-            // A class can inherit the method from two unrelated parents, which ties those together as well.
-            for (String below : hierarchy.descendants(current.name())) {
-                related.add(below);
-                related.addAll(hierarchy.ancestors(below));
-            }
-            for (String name : related) {
-                if (!visited.add(name)) {
-                    continue;
-                }
-                ClassEntry entry = workspace.resolve(name);
-                MemberInfo other = entry == null ? null : entry.info().method(method.name(), method.desc());
-                if (other != null && (other.access() & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) == 0 && group.add(entry)) {
-                    queue.add(entry);
-                }
-            }
-        }
-        return group;
     }
 
     /** A record's field, accessor and component share one name. */
@@ -377,7 +402,7 @@ public final class MappingApplier {
             return null;
         }
         boolean[] changed = new boolean[1];
-        WorkspaceRemapper remapper = new WorkspaceRemapper(names, memo, changed);
+        WorkspaceRemapper remapper = new WorkspaceRemapper(entry.name(), names, memo, changed);
         try {
             return write(entry, remapper, options, changed);
         } catch (RuntimeException e) {
@@ -424,13 +449,15 @@ public final class MappingApplier {
     }
 
     private final class WorkspaceRemapper extends Remapper {
+        private final String self;
         private final Mappings names;
         private final Map<String, String> memo;
         private final boolean[] changed;
         private boolean skipSignatures;
 
-        WorkspaceRemapper(Mappings names, Map<String, String> memo, boolean[] changed) {
+        WorkspaceRemapper(String self, Mappings names, Map<String, String> memo, boolean[] changed) {
             super(Opcodes.ASM9);
+            this.self = self;
             this.names = names;
             this.memo = memo;
             this.changed = changed;
@@ -507,7 +534,23 @@ public final class MappingApplier {
             if (value.length() > 512 || value.indexOf('.') < 0 && value.indexOf('/') < 0) {
                 return value;
             }
-            return note(value, renameQualified(value, names, true));
+            String neighbour = fileOfNeighbour(value);
+            if (neighbour != null) {
+                return note(value, neighbour);
+            }
+            String start = value.startsWith("/") ? "/" : "";
+            return note(value, start + renameQualified(value.substring(start.length()), names, true));
+        }
+
+        /** With {@code getResource("Settings.class")}, classes ask for their own file or for one in the same package. */
+        private String fileOfNeighbour(String value) {
+            int end = value.length() - ".class".length();
+            if (end <= 0 || !value.endsWith(".class") || value.indexOf('/') >= 0 || value.indexOf('.') != end) {
+                return null;
+            }
+            String folder = Names.packageOf(self);
+            String to = names.classes().get((folder.isEmpty() ? "" : folder + "/") + value.substring(0, end));
+            return to == null || !Names.packageOf(to).equals(Names.packageOf(names.mapClass(self))) ? null : Names.simple(to) + ".class";
         }
     }
 

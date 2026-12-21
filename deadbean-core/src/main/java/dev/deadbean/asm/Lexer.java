@@ -143,7 +143,7 @@ final class Lexer {
     private void word(int start) {
         while (pos < text.length()) {
             int c = text.codePointAt(pos);
-            boolean hyphen = c == '-' && Character.isJavaIdentifierStart(peek(1));
+            boolean hyphen = c == '-' && Character.isJavaIdentifierPart(peek(1));
             if (!hyphen && !Character.isJavaIdentifierPart(c)) {
                 break;
             }

@@ -21,8 +21,22 @@ for (ClassEntry entry : ctx.workspace().classes(false)) {
 | `ctx.app()` | Everything else: decompilers, compiler, passes, mappings, plugins |
 | `ctx.work()` | Progress and cancellation. Call `ctx.work().check()` in long loops |
 
-The usual packages of Java, DeadBean and [ASM](https://asm.ow2.io) are imported already. A script that needs methods or
-classes of its own is written as a class with `public static void run(ScriptContext ctx)`.
+A script that needs methods or classes of its own is written as a class:
+
+```java
+public class Largest {
+    public static void run(ScriptContext ctx) {
+        ctx.workspace().classes(false).stream().sorted(Comparator.comparingInt(Largest::size).reversed()).limit(5)
+                .forEach(entry -> ctx.print(Names.dotted(entry.name()) + " has " + size(entry) + " bytes"));
+    }
+
+    private static int size(ClassEntry entry) {
+        return entry.bytes().length;
+    }
+}
+```
+
+The usual packages of Java, DeadBean and [ASM](https://asm.ow2.io) are imported already, in both forms.
 
 Scripts are not sandboxed. They can do everything you can do on this computer, so read a script before you run it.
 

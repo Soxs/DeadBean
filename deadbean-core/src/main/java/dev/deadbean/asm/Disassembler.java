@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import dev.deadbean.bytecode.MethodAnalysis;
 import dev.deadbean.classfile.RawClass;
@@ -34,6 +35,11 @@ import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.ModuleExportNode;
+import org.objectweb.asm.tree.ModuleNode;
+import org.objectweb.asm.tree.ModuleOpenNode;
+import org.objectweb.asm.tree.ModuleProvideNode;
+import org.objectweb.asm.tree.ModuleRequireNode;
 import org.objectweb.asm.tree.MultiANewArrayInsnNode;
 import org.objectweb.asm.tree.ParameterNode;
 import org.objectweb.asm.tree.RecordComponentNode;
@@ -133,9 +139,6 @@ public final class Disassembler {
     }
 
     private static String kind(int access, boolean record) {
-        if ((access & Opcodes.ACC_MODULE) != 0) {
-            return "module";
-        }
         if ((access & Opcodes.ACC_ANNOTATION) != 0) {
             return "@interface";
         }
@@ -146,7 +149,45 @@ public final class Disassembler {
     }
 
     static String defaultSuper(String kind) {
-        return kind.equals("enum") ? "java/lang/Enum" : kind.equals("record") ? "java/lang/Record" : Hierarchy.OBJECT;
+        return kind.equals("enum") ? "java/lang/Enum" : kind.equals("record") ? "java/lang/Record" : kind.equals("module") ? null : Hierarchy.OBJECT;
+    }
+
+    private static String moduleName(String name) {
+        return AsmText.className(name.replace('.', '/'));
+    }
+
+    private static String moduleFlags(int access) {
+        return AsmText.MODULE_FLAGS.entrySet().stream().filter(flag -> (access & flag.getValue()) != 0).map(flag -> flag.getKey() + ' ').collect(Collectors.joining());
+    }
+
+    private void printModule(ModuleNode module) {
+        if ((module.access & ~Opcodes.ACC_OPEN) != 0) {
+            line(String.format(".module-access 0x%04X", module.access & 0xFFFF));
+        }
+        if (module.version != null) {
+            line(".module-version " + AsmText.string(module.version));
+        }
+        if (module.mainClass != null) {
+            line(".main-class " + AsmText.className(module.mainClass));
+        }
+        orEmpty(module.packages).forEach(name -> line(".package " + AsmText.className(name)));
+        for (ModuleRequireNode require : orEmpty(module.requires)) {
+            line("requires " + moduleFlags(require.access) + moduleName(require.module) + (require.version == null ? "" : ' ' + AsmText.string(require.version)));
+        }
+        for (ModuleExportNode export : orEmpty(module.exports)) {
+            line("exports " + moduleFlags(export.access) + AsmText.className(export.packaze) + moduleTargets(export.modules));
+        }
+        for (ModuleOpenNode open : orEmpty(module.opens)) {
+            line("opens " + moduleFlags(open.access) + AsmText.className(open.packaze) + moduleTargets(open.modules));
+        }
+        orEmpty(module.uses).forEach(service -> line("uses " + AsmText.className(service)));
+        for (ModuleProvideNode provide : orEmpty(module.provides)) {
+            line("provides " + AsmText.className(provide.service) + " with " + String.join(", ", provide.providers.stream().map(AsmText::className).toList()));
+        }
+    }
+
+    private static String moduleTargets(List<String> modules) {
+        return isEmpty(modules) ? "" : " to " + String.join(", ", modules.stream().map(Disassembler::moduleName).toList());
     }
 
     private void printClass() {
@@ -162,14 +203,16 @@ public final class Disassembler {
         blank();
         annotations(owner.visibleAnnotations, owner.invisibleAnnotations);
 
-        String kind = kind(owner.access, (owner.access & Opcodes.ACC_RECORD) != 0 || owner.recordComponents != null);
+        boolean isModule = owner.module != null && owner.name.equals("module-info") && (owner.access & Opcodes.ACC_MODULE) != 0;
+        String kind = isModule ? "module" : kind(owner.access, (owner.access & Opcodes.ACC_RECORD) != 0 || owner.recordComponents != null);
         int implied = impliedAccess(kind, true);
         int access = owner.access & ~Opcodes.ACC_RECORD;
         StringBuilder header = new StringBuilder(AsmText.modifiers(access & ~implied, AsmText.Target.CLASS));
-        header.append(kind).append(' ').append(AsmText.className(owner.name));
+        header.append(isModule && (owner.module.access & Opcodes.ACC_OPEN) != 0 ? "open " : "").append(kind).append(' ')
+                .append(isModule ? moduleName(owner.module.name) : AsmText.className(owner.name));
         boolean isInterface = kind.endsWith("interface");
         String standardSuper = defaultSuper(kind);
-        if (!isInterface && owner.superName != null && !owner.superName.equals(standardSuper)) {
+        if (!isInterface && !isModule && owner.superName != null && !owner.superName.equals(standardSuper)) {
             header.append(" extends ").append(AsmText.className(owner.superName));
         }
         if (!owner.interfaces.isEmpty()) {
@@ -182,7 +225,7 @@ public final class Disassembler {
         if ((knownFlags(access & ~implied, AsmText.Target.CLASS) | implied) != access) {
             line(String.format(".access 0x%04X", access & 0xFFFF));
         }
-        if (owner.superName == null) {
+        if (owner.superName == null && !isModule) {
             line(".super none");
         } else if (isInterface && !owner.superName.equals(standardSuper)) {
             line(".super " + AsmText.className(owner.superName));
@@ -210,7 +253,9 @@ public final class Disassembler {
             printComponent(component);
         }
         printKept(owner.visibleTypeAnnotations, owner.invisibleTypeAnnotations, owner.attrs);
-        if (owner.module != null) {
+        if (isModule) {
+            printModule(owner.module);
+        } else if (owner.module != null) {
             line("// The module description of " + owner.module.name + " is kept as it is");
         }
         boolean first = line == start;
@@ -494,7 +539,8 @@ public final class Disassembler {
             boolean hasBody = method.instructions.size() > 0;
             boolean oddAccess = knownFlags(method.access, AsmText.Target.METHOD) != method.access;
             boolean hasKept = !isEmpty(method.visibleTypeAnnotations) || !isEmpty(method.invisibleTypeAnnotations) || !isEmpty(method.attrs);
-            if (!hasBody && method.signature == null && isEmpty(method.parameters) && !oddAccess && !hasKept) {
+            boolean oddCount = hasBody || method.visibleAnnotableParameterCount + method.invisibleAnnotableParameterCount > 0;
+            if (!hasBody && method.signature == null && isEmpty(method.parameters) && !oddAccess && !hasKept && !oddCount) {
                 line(head.append(';').toString());
                 return;
             }
@@ -510,6 +556,8 @@ public final class Disassembler {
                 line(".parameter " + AsmText.modifiers(parameter.access, AsmText.Target.PARAMETER)
                         + (parameter.name == null ? "_" : AsmText.name(parameter.name)));
             }
+            printAnnotable("visible", method.visibleParameterAnnotations, method.visibleAnnotableParameterCount);
+            printAnnotable("invisible", method.invisibleParameterAnnotations, method.invisibleAnnotableParameterCount);
             printKept(method.visibleTypeAnnotations, method.invisibleTypeAnnotations, method.attrs);
             if (hasBody) {
                 printBody();
@@ -518,6 +566,12 @@ public final class Disassembler {
             }
             indent--;
             line("}");
+        }
+
+        private void printAnnotable(String kind, List<AnnotationNode>[] all, int count) {
+            if (all != null && count > 0 && AsmText.isMethodDescriptor(method.desc) && count < Type.getArgumentCount(method.desc)) {
+                line(".annotable " + kind + ' ' + count);
+            }
         }
 
         /** Compilers may record annotations for fewer parameters than the descriptor has; those are the last ones. */

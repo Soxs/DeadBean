@@ -35,6 +35,11 @@ import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.ModuleExportNode;
+import org.objectweb.asm.tree.ModuleNode;
+import org.objectweb.asm.tree.ModuleOpenNode;
+import org.objectweb.asm.tree.ModuleProvideNode;
+import org.objectweb.asm.tree.ModuleRequireNode;
 import org.objectweb.asm.tree.MultiANewArrayInsnNode;
 import org.objectweb.asm.tree.ParameterNode;
 import org.objectweb.asm.tree.RecordComponentNode;
@@ -49,8 +54,9 @@ import org.objectweb.asm.tree.VarInsnNode;
  */
 final class Parser {
     private static final List<String> CLASS_DIRECTIVES = List.of(".access", ".super", ".signature", ".enclosing", ".nest-host",
-            ".nest-member", ".permits", ".inner", ".component", ".version", ".source", ".debug");
-    private static final List<String> METHOD_DIRECTIVES = List.of(".access", ".signature", ".parameter", ".catch", ".line", ".var", ".no-code");
+            ".nest-member", ".permits", ".inner", ".component", ".version", ".source", ".debug", ".module-access", ".module-version", ".main-class", ".package");
+    private static final List<String> METHOD_DIRECTIVES = List.of(".access", ".signature", ".parameter", ".annotable", ".catch", ".line", ".var", ".no-code");
+    private static final Set<String> MODULE_STATEMENTS = Set.of("requires", "exports", "opens", "uses", "provides");
 
     private static final class SyntaxException extends RuntimeException {
         final transient Diagnostic diagnostic;
@@ -221,6 +227,10 @@ final class Parser {
         while (peek().kind() != Kind.END) {
             Annotations annotations = parseAnnotations();
             List<Token> modifiers = parseModifiers();
+            boolean open = peek().word("open") && peek(1).word("module");
+            if (open) {
+                pos++;
+            }
             String kind = classKind();
             if (kind != null) {
                 if (type != null) {
@@ -230,7 +240,7 @@ final class Parser {
                 type.version = version;
                 type.sourceFile = sourceFile;
                 type.sourceDebug = sourceDebug;
-                parseClass(annotations, modifiers, kind);
+                parseClass(annotations, modifiers, kind, open);
             } else {
                 parseMemberSafely(annotations, modifiers, fields, methods);
             }
@@ -282,12 +292,21 @@ final class Parser {
         return null;
     }
 
-    private void parseClass(Annotations annotations, List<Token> modifiers, String kind) {
+    private void parseClass(Annotations annotations, List<Token> modifiers, String kind, boolean open) {
         type.access = access(modifiers, AsmText.Target.CLASS) | Disassembler.impliedAccess(kind, true);
         type.visibleAnnotations = annotations.visibleOrNull();
         type.invisibleAnnotations = annotations.invisibleOrNull();
         type.name = parseClassName();
         type.superName = Disassembler.defaultSuper(kind);
+        if (kind.equals("module")) {
+            type.module = new ModuleNode(type.name.replace('/', '.'), open ? Opcodes.ACC_OPEN : 0, null);
+            type.module.requires = new ArrayList<>();
+            type.module.exports = new ArrayList<>();
+            type.module.opens = new ArrayList<>();
+            type.module.uses = new ArrayList<>();
+            type.module.provides = new ArrayList<>();
+            type.name = "module-info";
+        }
         if (kind.equals("record")) {
             type.access |= Opcodes.ACC_RECORD;
             type.recordComponents = new ArrayList<>();
@@ -323,6 +342,14 @@ final class Parser {
                     diagnostics.add(e.diagnostic);
                     skipLine();
                 }
+            } else if (type.module != null && peek().kind() == Kind.WORD && MODULE_STATEMENTS.contains(peek().text())) {
+                try {
+                    parseModuleStatement(type.module);
+                    expectLineEnd();
+                } catch (SyntaxException e) {
+                    diagnostics.add(e.diagnostic);
+                    skipLine();
+                }
             } else {
                 Annotations memberAnnotations = parseAnnotations();
                 parseMemberSafely(memberAnnotations, parseModifiers(), type.fields, type.methods);
@@ -347,8 +374,45 @@ final class Parser {
             case ".permits" -> type.permittedSubclasses = append(type.permittedSubclasses, parseClassNames());
             case ".inner" -> parseInner();
             case ".component" -> parseComponent();
+            case ".module-access", ".module-version", ".main-class", ".package" -> {
+                if (type.module == null) {
+                    throw error(directive, directive.text() + " belongs into a module", null);
+                }
+                switch (directive.text()) {
+                    case ".module-access" -> type.module.access = expectInt("the access flags");
+                    case ".module-version" -> type.module.version = expectString("the version of the module");
+                    case ".main-class" -> type.module.mainClass = parseClassName();
+                    default -> type.module.packages = append(type.module.packages, parseClassNames());
+                }
+            }
             default -> throw error(directive, "Unknown class directive " + directive.text(), suggest(directive.text(), CLASS_DIRECTIVES));
         }
+    }
+
+    private void parseModuleStatement(ModuleNode module) {
+        String statement = next().text();
+        int access = 0;
+        // "requires transitive;" names a module called transitive.
+        while (peek().kind() == Kind.WORD && AsmText.MODULE_FLAGS.containsKey(peek().text()) && peek(1).isName()) {
+            access |= AsmText.MODULE_FLAGS.get(next().text());
+        }
+        String name = parseClassName();
+        switch (statement) {
+            case "requires" -> module.requires.add(new ModuleRequireNode(name.replace('/', '.'), access, peek().kind() == Kind.STRING ? expectString("a version") : null));
+            case "exports" -> module.exports.add(new ModuleExportNode(name, access, parseModuleTargets()));
+            case "opens" -> module.opens.add(new ModuleOpenNode(name, access, parseModuleTargets()));
+            case "uses" -> module.uses.add(name);
+            default -> {
+                if (!acceptWord("with")) {
+                    throw error(peek(), "Expected 'with' but found " + peek().describe(), "write provides Service with Implementation");
+                }
+                module.provides.add(new ModuleProvideNode(name, parseClassNames()));
+            }
+        }
+    }
+
+    private List<String> parseModuleTargets() {
+        return acceptWord("to") ? parseClassNames().stream().map(name -> name.replace('/', '.')).toList() : null;
     }
 
     private void parseEnclosing() {
@@ -1050,19 +1114,33 @@ final class Parser {
         }
         desc.append(')').append(returnType.getDescriptor());
         MethodNode method = parseMethod(annotations, modifiers, name, name.text(), desc.toString(), names, toMethods);
-        method.visibleParameterAnnotations = parameterLists(parameterAnnotations, true);
-        method.invisibleParameterAnnotations = parameterLists(parameterAnnotations, false);
-        method.visibleAnnotableParameterCount = method.visibleParameterAnnotations == null ? 0 : names.size();
-        method.invisibleAnnotableParameterCount = method.invisibleParameterAnnotations == null ? 0 : names.size();
+        // Set by .annotable while the body was read.
+        int visible = method.visibleAnnotableParameterCount == 0 ? names.size() : method.visibleAnnotableParameterCount;
+        int invisible = method.invisibleAnnotableParameterCount == 0 ? names.size() : method.invisibleAnnotableParameterCount;
+        method.visibleParameterAnnotations = parameterLists(parameterAnnotations, true, visible, name);
+        method.invisibleParameterAnnotations = parameterLists(parameterAnnotations, false, invisible, name);
+        method.visibleAnnotableParameterCount = method.visibleParameterAnnotations == null ? 0 : visible;
+        method.invisibleAnnotableParameterCount = method.invisibleParameterAnnotations == null ? 0 : invisible;
     }
 
+    /** @param count how many parameters have a place for annotations; they are the last ones */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static List<AnnotationNode>[] parameterLists(List<Annotations> parameters, boolean visible) {
-        List<AnnotationNode>[] lists = new List[parameters.size()]; // generic arrays cannot be created directly
+    private static List<AnnotationNode>[] parameterLists(List<Annotations> parameters, boolean visible, int count, Token at) {
+        if (count > parameters.size()) {
+            throw error(at, ".annotable says " + count + ", but there are only " + parameters.size() + " parameters", null);
+        }
+        List<AnnotationNode>[] lists = new List[count]; // generic arrays cannot be created directly
+        int skipped = parameters.size() - count;
         boolean any = false;
-        for (int i = 0; i < lists.length; i++) {
-            lists[i] = visible ? parameters.get(i).visibleOrNull() : parameters.get(i).invisibleOrNull();
-            any |= lists[i] != null;
+        for (int i = 0; i < parameters.size(); i++) {
+            List<AnnotationNode> list = visible ? parameters.get(i).visibleOrNull() : parameters.get(i).invisibleOrNull();
+            if (list != null && i < skipped) {
+                throw error(at, "Parameter " + (i + 1) + " has an annotation, but .annotable leaves room only for the last " + count, "remove .annotable or raise its number");
+            }
+            if (i >= skipped) {
+                lists[i - skipped] = list;
+            }
+            any |= list != null;
         }
         return any ? lists : null;
     }
@@ -1210,6 +1288,18 @@ final class Parser {
                 case ".access" -> method.access = expectInt("the access flags") | method.access & Opcodes.ACC_DEPRECATED;
                 case ".signature" -> method.signature = expectString("the generic signature");
                 case ".no-code" -> noCode = true;
+                case ".annotable" -> {
+                    boolean visible = acceptWord("visible");
+                    if (!visible && !acceptWord("invisible")) {
+                        throw error(peek(), "Expected visible or invisible", "write .annotable visible 1");
+                    }
+                    int count = expectInt("the number of parameters");
+                    if (visible) {
+                        method.visibleAnnotableParameterCount = Math.max(0, count);
+                    } else {
+                        method.invisibleAnnotableParameterCount = Math.max(0, count);
+                    }
+                }
                 case ".parameter" -> {
                     int access = access(parseModifiers(), AsmText.Target.PARAMETER);
                     Token name = expectName("the parameter's name");

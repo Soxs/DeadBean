@@ -22,11 +22,6 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
-import com.sun.tools.attach.AgentInitializationException;
-import com.sun.tools.attach.AgentLoadException;
-import com.sun.tools.attach.AttachNotSupportedException;
-import com.sun.tools.attach.VirtualMachine;
-import com.sun.tools.attach.VirtualMachineDescriptor;
 import dev.deadbean.DeadBean;
 import dev.deadbean.classfile.ClassFileException;
 import dev.deadbean.search.SearchService;
@@ -125,14 +120,7 @@ public final class JvmService implements AutoCloseable {
     public List<Jvm> list() throws IOException {
         requireAvailable();
         String own = String.valueOf(ProcessHandle.current().pid());
-        List<Jvm> found = new ArrayList<>();
-        for (VirtualMachineDescriptor descriptor : VirtualMachine.list()) {
-            if (!descriptor.id().equals(own)) {
-                String name = descriptor.displayName().strip();
-                found.add(new Jvm(descriptor.id(), name.isEmpty() ? "(unnamed)" : name));
-            }
-        }
-        return found;
+        return Attacher.list().stream().filter(jvm -> !jvm.pid().equals(own)).map(jvm -> jvm.name().isEmpty() ? new Jvm(jvm.pid(), "(unnamed)") : jvm).toList();
     }
 
     /**
@@ -225,12 +213,7 @@ public final class JvmService implements AutoCloseable {
         String token = HexFormat.of().formatHex(secret);
         try (ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
             server.setSoTimeout(15_000);
-            VirtualMachine vm = VirtualMachine.attach(pid);
-            try {
-                vm.loadAgent(agentJar().toString(), server.getLocalPort() + ":" + token);
-            } finally {
-                vm.detach();
-            }
+            Attacher.loadAgent(pid, agentJar(), server.getLocalPort() + ":" + token);
             while (true) {
                 Connection connection = new Connection(server.accept());
                 // Any program on this machine could connect; only the agent knows the token.
@@ -241,8 +224,6 @@ public final class JvmService implements AutoCloseable {
             }
         } catch (SocketTimeoutException e) {
             throw new IOException("Process " + pid + " did not answer", e);
-        } catch (AttachNotSupportedException | AgentLoadException | AgentInitializationException e) {
-            throw new IOException("Process " + pid + " does not allow attaching: " + e.getMessage(), e);
         }
     }
 

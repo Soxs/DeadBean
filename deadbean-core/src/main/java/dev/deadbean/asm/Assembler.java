@@ -162,7 +162,9 @@ public final class Assembler {
      */
     private static List<MethodNode> keepUntouched(ClassNode original, ClassNode node, List<String> changed) {
         node.attrs = original.attrs;
-        node.module = original.module;
+        if (node.module == null) {
+            node.module = original.module;
+        }
         node.visibleTypeAnnotations = original.visibleTypeAnnotations;
         node.invisibleTypeAnnotations = original.invisibleTypeAnnotations;
         for (RecordComponentNode component : Disassembler.orEmpty(node.recordComponents)) {

@@ -3,15 +3,21 @@ package dev.deadbean.asm;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.lang.module.ModuleDescriptor;
 import java.util.List;
+import java.util.Set;
 
 import dev.deadbean.samples.Counter;
+import dev.deadbean.support.Sources;
 import dev.deadbean.support.TestClasses;
 import dev.deadbean.support.WorkspaceLoaderForTests;
 import dev.deadbean.workspace.ClassEntry;
 import dev.deadbean.workspace.Container;
+import dev.deadbean.workspace.Hierarchy;
 import dev.deadbean.workspace.Workspace;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -159,6 +165,68 @@ class AssemblerTest {
         ClassNode original = TestClasses.entry(Counter.class).node();
         String text = Disassembler.disassemble(original, Disassembler.Options.DEFAULT, null).text();
         assertEquals(List.of(), Assembler.assemble(text, original, EMPTY.hierarchy(), false).changed());
+    }
+
+    /** Compilers leave out the parameters they added themselves, which shifts all annotations. */
+    @Test
+    void parameterAnnotationsStayWhereTheyAre() {
+        Workspace workspace = Sources.compile("""
+                package p;
+                import java.lang.annotation.*;
+                public class Outer {
+                    @Retention(RetentionPolicy.RUNTIME) @interface Seen { }
+                    @interface Unseen { }
+                    enum Level { LOW(1, "l"); Level(int value, @Seen @Unseen String name) { } }
+                    class Inner { Inner(@Seen int value, @Unseen String name) { } }
+                    void plain(int a, @Seen int b) { }
+                }""");
+        for (String name : List.of("p/Outer$Level", "p/Outer$Inner", "p/Outer")) {
+            assertNull(RoundTrip.check(workspace.find(name).entry(), workspace.hierarchy()));
+        }
+        String text = "class p.A {\n    void f(@p.Seen int a, int b) {\n        .annotable visible 1\n        return\n    }\n}";
+        Assembler.Result refused = Assembler.assemble(text, null, workspace.hierarchy(), false);
+        assertTrue(refused.errors().get(0).toString().contains("leaves room only for the last 1"), refused.errors()::toString);
+    }
+
+    @Test
+    void modulesCanBeWrittenAndChanged() throws Exception {
+        Hierarchy hierarchy = TestClasses.of(Counter.class).hierarchy();
+        String text = """
+                .version 65
+                open module com.example.app {
+                    requires mandated java.base "21"
+                    requires static transitive java.sql;
+                    exports com.example.app to a.b, c.d
+                    uses com.example.app.Plugin
+                    provides com.example.app.Plugin with com.example.app.First, com.example.app.Second
+                }
+                """;
+        Assembler.Result written = Assembler.assemble(text, null, hierarchy, false);
+        assertTrue(written.ok(), () -> written.diagnostics().toString());
+        ModuleDescriptor module = ModuleDescriptor.read(new ByteArrayInputStream(written.bytes()));
+        assertEquals("com.example.app", module.name());
+        assertTrue(module.isOpen());
+        assertEquals(Set.of(ModuleDescriptor.Requires.Modifier.STATIC, ModuleDescriptor.Requires.Modifier.TRANSITIVE),
+                module.requires().stream().filter(require -> require.name().equals("java.sql")).findFirst().orElseThrow().modifiers());
+        assertEquals(Set.of("a.b", "c.d"), module.exports().iterator().next().targets());
+        assertEquals(List.of("com.example.app.First", "com.example.app.Second"), module.provides().iterator().next().providers());
+
+        Assembler.Result same = Assembler.assemble(Disassembler.disassemble(written.node(), Disassembler.Options.DEFAULT, null).text(), written.node(), hierarchy, false);
+        assertEquals(List.of(), same.changed());
+        Assembler.Result changed = Assembler.assemble(text.replace("to a.b, c.d", ""), written.node(), hierarchy, false);
+        assertEquals(List.of("(class)"), changed.changed());
+        assertFalse(ModuleDescriptor.read(new ByteArrayInputStream(changed.bytes())).exports().iterator().next().isQualified());
+        assertTrue(Assembler.assemble("module m {\n    provides a.B\n}", null, hierarchy, false).errors().get(0).toString().contains("Expected 'with'"));
+    }
+
+    /** Kotlin uses such names all the time. */
+    @Test
+    void namesWithHyphensNeedNoQuotes() {
+        String text = "public class p.K {\n    public static int get-0d7_KjU(int a) {\n        iload a\n        invokestatic p.K.lambda-0(int) : int\n        ireturn\n    }\n\n"
+                + "    static int lambda-0(int a) {\n        iinc a -1\n        iload a\n        ireturn\n    }\n}";
+        Assembler.Result result = Assembler.assemble(text, null, TestClasses.of(Counter.class).hierarchy(), false);
+        assertTrue(result.ok(), () -> result.diagnostics().toString());
+        assertTrue(Disassembler.disassemble(result.node(), Disassembler.Options.DEFAULT, null).text().contains("invokestatic p.K.lambda-0(int) : int"));
     }
 
     @ParameterizedTest

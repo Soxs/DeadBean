@@ -6,17 +6,22 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
+import java.util.concurrent.ConcurrentSkipListSet;
+import java.util.function.Predicate;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import dev.deadbean.archive.ZipImage;
 import dev.deadbean.classfile.RawClass;
@@ -106,7 +111,7 @@ public final class Triage {
             capability("Loads code at run time", "turns bytes or downloads into running classes", "java\\.lang\\.ClassLoader\\.defineClass|java\\.lang\\.invoke\\.MethodHandles\\$Lookup\\.define|java\\.net\\.URLClassLoader\\.<init>"),
             capability("Uses native code", "calls into libraries outside the JVM", "java\\.lang\\.(System|Runtime)\\.load(Library)?$|com\\.sun\\.jna\\."),
             capability("Uses the network", "opens connections or listens for them", "java\\.net\\.(Socket|ServerSocket|DatagramSocket|URL\\.open|HttpURLConnection|http\\.HttpClient)|java\\.nio\\.channels\\.(Server)?SocketChannel|okhttp3\\.OkHttpClient|org\\.apache\\.http"),
-            capability("Changes files", "writes, moves or deletes files", "java\\.io\\.(FileOutputStream|FileWriter|RandomAccessFile)\\.<init>|java\\.io\\.File\\.(delete|renameTo|mkdir)|java\\.nio\\.file\\.Files\\.(write|delete|move|copy|new(Buffered|Output))"),
+            capability("Changes files", "writes, moves or deletes files", "java\\.io\\.(FileOutputStream|FileWriter|RandomAccessFile)\\.<init>|java\\.io\\.File\\.(delete|renameTo|mkdir)|java\\.nio\\.file\\.Files\\.(write|delete|move|copy|createTemp|newBufferedWriter|newOutput)"),
             capability("Reads files", "opens files for reading", "java\\.io\\.(FileInputStream|FileReader)\\.<init>|java\\.nio\\.file\\.Files\\.(read|lines|walk|list|newInput|newBufferedReader)"),
             capability("Uses reflection", "finds and calls code by name, which hides what is used", "java\\.lang\\.reflect\\.(Method\\.invoke|Field\\.set|Constructor\\.newInstance)|java\\.lang\\.Class\\.(forName|getDeclared)"),
             capability("Encrypts or decrypts", "uses the platform's cryptography", "javax\\.crypto\\.(Cipher|Mac|SecretKeyFactory)\\."),
@@ -133,20 +138,24 @@ public final class Triage {
     private record Fingerprint(String name, Pattern pattern) {
     }
 
-    /** Traces that protection tools leave in names, strings and files. */
+    /**
+     * Traces that protection tools leave in names and files. Rules for ProGuard that libraries bring along, and words
+     * such as "entryGuard" or "dashOffset", say nothing.
+     */
     private static final List<Fingerprint> PROTECTORS = List.of(
             new Fingerprint("Allatori", Pattern.compile("(?i)allatori")),
             new Fingerprint("Zelix KlassMaster", Pattern.compile("(?i)zelix|\\bZKM\\d")),
-            new Fingerprint("ProGuard", Pattern.compile("(?i)META-INF/proguard|Created-By: .*ProGuard|\\bproguard\\.")),
+            new Fingerprint("ProGuard", Pattern.compile("Created-By: .*ProGuard|(?i)proguard[_.-]?map")),
             new Fingerprint("R8", Pattern.compile("~~R8\\{")),
-            new Fingerprint("yGuard", Pattern.compile("(?i)yguard")),
-            new Fingerprint("DashO", Pattern.compile("(?i)dasho|preemptive")),
+            new Fingerprint("yGuard", Pattern.compile("(?i)(?<![a-z])yguard")),
+            new Fingerprint("DashO", Pattern.compile("(?<![A-Za-z])DashO(?![a-z])|com[./]preemptive")),
             new Fingerprint("Stringer", Pattern.compile("(?i)licel/stringer|com\\.licel")),
             new Fingerprint("Skidfuscator", Pattern.compile("(?i)skidfuscator")),
             new Fingerprint("Radon", Pattern.compile("(?i)\\bradon obfuscator|ItzSomebody")),
             new Fingerprint("Obfuscator by superblaubeere27", Pattern.compile("(?i)superblaubeere27|sb27")),
             new Fingerprint("Bozar", Pattern.compile("(?i)bozar")),
             new Fingerprint("Paramorphism", Pattern.compile("(?i)paramorphism")));
+    private static final Pattern ANY_PROTECTOR = Pattern.compile(PROTECTORS.stream().map(protector -> "(?:" + protector.pattern() + ")").collect(Collectors.joining("|")));
 
     private Triage() {
     }
@@ -157,7 +166,7 @@ public final class Triage {
 
     public static Report of(Workspace workspace, Work work) {
         List<ClassFacts> facts = Parallel.map(workspace.classes(false), work, "Looking at classes", ClassFacts::of);
-        return new Report(facts(workspace), entryPoints(workspace), capabilities(facts), indicators(workspace, facts), protection(workspace, facts));
+        return new Report(facts(workspace), entryPoints(workspace), capabilities(facts), indicators(workspace, facts, work), protection(workspace, facts));
     }
 
     // ---- identity
@@ -250,35 +259,46 @@ public final class Triage {
     // ---- abilities
 
     private static List<Finding> capabilities(List<ClassFacts> classes) {
-        List<Finding> findings = new ArrayList<>();
-        for (Capability capability : CAPABILITIES) {
-            List<Hit> evidence = new ArrayList<>();
-            int count = 0;
-            for (ClassFacts facts : classes) {
-                for (ClassFacts.Body body : facts.bodies()) {
-                    for (ClassFacts.Fact fact : body.facts()) {
-                        boolean isCall = fact.kind() == ClassFacts.Kind.CALL || fact.kind() == ClassFacts.Kind.HANDLE;
-                        if (isCall && fact.owner().indexOf('/') > 0 && capability.reference().matcher(Names.dotted(fact.owner()) + "." + fact.name()).find()) {
-                            count++;
-                            if (evidence.size() < 10) {
-                                evidence.add(new Hit(facts.entry().name(), body.member().id(), fact.instruction(), fact.line(), "call",
-                                        Names.dotted(fact.owner()) + "." + fact.name()));
-                            }
+        // The same few methods are called again and again, so each one is judged only once.
+        Map<String, Map<String, List<Integer>>> known = new HashMap<>();
+        int[] counts = new int[CAPABILITIES.size()];
+        List<List<Hit>> evidence = CAPABILITIES.stream().<List<Hit>>map(capability -> new ArrayList<>()).toList();
+        for (ClassFacts facts : classes) {
+            for (ClassFacts.Body body : facts.bodies()) {
+                for (ClassFacts.Fact fact : body.facts()) {
+                    boolean isCall = fact.kind() == ClassFacts.Kind.CALL || fact.kind() == ClassFacts.Kind.HANDLE;
+                    if (!isCall || fact.owner().indexOf('/') <= 0) {
+                        continue;
+                    }
+                    for (int index : known.computeIfAbsent(fact.owner(), key -> new HashMap<>()).computeIfAbsent(fact.name(), name -> matching(fact.owner(), name))) {
+                        counts[index]++;
+                        if (evidence.get(index).size() < 10) {
+                            evidence.get(index).add(new Hit(facts.entry().name(), body.member().id(), fact.instruction(), fact.line(), "call",
+                                    Names.dotted(fact.owner()) + "." + fact.name()));
                         }
                     }
                 }
             }
-            if (count > 0) {
-                findings.add(new Finding(capability.title(), capability.explanation(), count, evidence));
+        }
+        List<Finding> findings = new ArrayList<>();
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] > 0) {
+                findings.add(new Finding(CAPABILITIES.get(i).title(), CAPABILITIES.get(i).explanation(), counts[i], evidence.get(i)));
             }
         }
         return findings;
     }
 
-    private static Map<String, List<String>> indicators(Workspace workspace, List<ClassFacts> classes) {
-        Map<String, TreeSet<String>> found = new LinkedHashMap<>();
-        INDICATORS.keySet().forEach(kind -> found.put(kind, new TreeSet<>()));
-        for (ClassFacts facts : classes) {
+    /** Places in {@link #CAPABILITIES}. */
+    private static List<Integer> matching(String owner, String name) {
+        String reference = Names.dotted(owner) + "." + name;
+        return IntStream.range(0, CAPABILITIES.size()).filter(i -> CAPABILITIES.get(i).reference().matcher(reference).find()).boxed().toList();
+    }
+
+    private static Map<String, List<String>> indicators(Workspace workspace, List<ClassFacts> classes, Work work) {
+        Map<String, Set<String>> found = new LinkedHashMap<>();
+        INDICATORS.keySet().forEach(kind -> found.put(kind, new ConcurrentSkipListSet<>()));
+        Parallel.map(classes, work, "Looking at texts", facts -> {
             for (ClassFacts.Body body : facts.bodies()) {
                 for (ClassFacts.Fact fact : body.facts()) {
                     if (fact.kind() == ClassFacts.Kind.STRING) {
@@ -286,7 +306,8 @@ public final class Triage {
                     }
                 }
             }
-        }
+            return null;
+        });
         for (FileEntry file : workspace.primary().files()) {
             if (file.path().matches("(?i).*\\.(properties|ya?ml|json|xml|txt|conf|cfg|ini|toml)") && !file.path().startsWith("META-INF/maven/")) {
                 String text = file.bytes().length > 1 << 20 ? null : file.text();
@@ -304,7 +325,7 @@ public final class Triage {
         return result;
     }
 
-    private static void collect(String text, Map<String, TreeSet<String>> found) {
+    private static void collect(String text, Map<String, Set<String>> found) {
         INDICATORS.forEach((kind, pattern) -> {
             Matcher matcher = pattern.matcher(text);
             while (matcher.find()) {
@@ -355,11 +376,10 @@ public final class Triage {
                 damaged.add(new Hit(facts.entry().name(), null, -1, -1, "class", Names.preview(facts.entry().repairs(), 3)));
             }
         }
+        List<Trace> traces = traces(workspace, classes);
         for (Fingerprint protector : PROTECTORS) {
-            String trace = findTrace(workspace, classes, protector.pattern());
-            if (trace != null) {
-                findings.add(new Finding(protector.name(), "left its name behind in " + trace, 0, List.of()));
-            }
+            traces.stream().filter(trace -> protector.pattern().matcher(trace.text()).find()).findFirst()
+                    .ifPresent(trace -> findings.add(new Finding(protector.name(), "left its name behind in " + trace.place(), 0, List.of())));
         }
         int percent = classes.isEmpty() ? 0 : obfuscated * 100 / classes.size();
         if (percent >= 10) {
@@ -391,27 +411,27 @@ public final class Triage {
         return findings;
     }
 
-    private static String findTrace(Workspace workspace, List<ClassFacts> classes, Pattern pattern) {
-        for (String path : workspace.primary().entries().keySet()) {
-            if (pattern.matcher(path).find()) {
-                return path;
-            }
-        }
-        Entry manifest = workspace.primary().entry("META-INF/MANIFEST.MF");
-        if (manifest instanceof FileEntry file && file.text() != null && pattern.matcher(file.text()).find()) {
-            return "the manifest";
+    private record Trace(String text, String place) {
+    }
+
+    /** Everything that names any protection tool, the most telling places first. */
+    private static List<Trace> traces(Workspace workspace, List<ClassFacts> classes) {
+        List<Trace> traces = new ArrayList<>();
+        Predicate<String> telling = text -> text != null && ANY_PROTECTOR.matcher(text).find();
+        workspace.primary().entries().keySet().stream().filter(telling).forEach(path -> traces.add(new Trace(path, path)));
+        if (workspace.primary().entry("META-INF/MANIFEST.MF") instanceof FileEntry manifest && telling.test(manifest.text())) {
+            traces.add(new Trace(manifest.text(), "the manifest"));
         }
         for (ClassFacts facts : classes) {
-            String source = facts.info().sourceFile();
-            if (source != null && pattern.matcher(source).find()) {
-                return "the source name of " + Names.dotted(facts.info().name());
+            if (telling.test(facts.info().sourceFile())) {
+                traces.add(new Trace(facts.info().sourceFile(), "the source name of " + Names.dotted(facts.info().name())));
             }
             for (ClassFacts.Body body : facts.bodies()) {
-                if (body.member() != null && pattern.matcher(body.member().name()).find()) {
-                    return "a member of " + Names.dotted(facts.info().name());
+                if (body.member() != null && telling.test(body.member().name())) {
+                    traces.add(new Trace(body.member().name(), "a member of " + Names.dotted(facts.info().name())));
                 }
             }
         }
-        return null;
+        return traces;
     }
 }

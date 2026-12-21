@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.io.StringWriter;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -102,6 +103,17 @@ public final class CompileService {
         return output;
     }
 
+    /** What a method consists of when the Eclipse compiler could not make sense of it. */
+    static final String PLACEHOLDER = "Unresolved compilation problem";
+
+    /**
+     * Compiles as much as possible. Methods with mistakes only throw an error that says {@link #PLACEHOLDER}, and
+     * all others are complete. The result may contain classes and errors at the same time.
+     */
+    Output compileDespiteErrors(Map<String, String> sources, Workspace workspace, int majorVersion, Work work) {
+        return attempt(new EclipseCompiler(), true, sources, workspace, majorVersion, phantoms(workspace, true, work), true, work);
+    }
+
     private static boolean mentions(Output output, Pattern pattern) {
         return output.diagnostics().stream().anyMatch(d -> d.isError() && pattern.matcher(d.message()).find());
     }
@@ -127,13 +139,20 @@ public final class CompileService {
     }
 
     private Output attempt(Map<String, String> sources, Workspace workspace, int majorVersion, Map<String, byte[]> phantoms, boolean strict, Work work) {
+        return attempt(compiler(), false, sources, workspace, majorVersion, phantoms, strict, work);
+    }
+
+    /** @param tolerant keep what was compiled when there are errors, which only the Eclipse compiler can do */
+    private static Output attempt(JavaCompiler compiler, boolean tolerant, Map<String, String> sources, Workspace workspace, int majorVersion,
+                                  Map<String, byte[]> phantoms, boolean strict, Work work) {
         work.check();
-        JavaCompiler compiler = compiler();
         int newest = compiler.getSourceVersions().stream().mapToInt(SourceVersion::ordinal).max().orElse(SourceVersion.latest().ordinal()) + 44;
         int target = Math.clamp(majorVersion, OLDEST, newest);
-        String release = String.valueOf(target - 44);
         List<String> options = new ArrayList<>(List.of("-g", "-proc:none", "-nowarn"));
-        options.addAll(strict ? List.of("--release", release) : List.of("-source", release, "-target", release));
+        options.addAll(forJava(target - 44, strict));
+        if (tolerant) {
+            options.add("-proceedOnError");
+        }
 
         DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
         List<JavaFileObject> units = new ArrayList<>();
@@ -152,13 +171,23 @@ public final class CompileService {
                 String detail = log.toString().strip();
                 diagnostics.add(new Diagnostic(Diagnostic.Severity.ERROR, 1, 1, 1, detail.isEmpty() ? "The compiler failed without saying why" : detail, null));
             }
-            return new Output(failed ? Map.of() : files.results(), diagnostics);
+            return new Output(failed && !tolerant ? Map.of() : files.results(), diagnostics);
         } catch (IOException e) {
             throw new IllegalStateException("Compiling in memory failed", e);
         } catch (RuntimeException e) {
             // Broken class files on the class path can crash a compiler outright.
             return new Output(Map.of(), List.of(new Diagnostic(Diagnostic.Severity.ERROR, 1, 1, 1, "The compiler crashed: " + e, null)));
         }
+    }
+
+    /**
+     * Options that choose a version of Java. The strict form also hides everything that version did not have yet. It
+     * needs a list of what was there, and runtimes that are not a full JDK only know their own version.
+     */
+    private static List<String> forJava(int feature, boolean strict) {
+        String version = String.valueOf(feature);
+        boolean known = feature == Runtime.version().feature() || Files.exists(Path.of(System.getProperty("java.home"), "lib", "ct.sym"));
+        return strict && known ? List.of("--release", version) : List.of("-source", version, "-target", version);
     }
 
     /**
@@ -171,7 +200,8 @@ public final class CompileService {
         JavaCompiler compiler = compiler();
         List<String> path = new ArrayList<>(List.of(System.getProperty("java.class.path")));
         libraries.forEach(library -> path.add(library.toString()));
-        List<String> options = List.of("-g", "-proc:none", "-nowarn", "--release", "21", "-classpath", String.join(File.pathSeparator, path));
+        List<String> options = new ArrayList<>(List.of("-g", "-proc:none", "-nowarn", "-classpath", String.join(File.pathSeparator, path)));
+        options.addAll(forJava(21, true));
         DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
         List<JavaFileObject> units = new ArrayList<>();
         sources.forEach((name, text) -> units.add(new SourceFile(name, text)));
@@ -311,7 +341,8 @@ public final class CompileService {
             // Later entries replace earlier ones, so go from the least to the most important.
             for (Container container : containers.reversed()) {
                 for (ClassEntry entry : container.classes().values()) {
-                    if (entry.isReadable()) {
+                    // The Eclipse compiler would treat the whole class path as this module and hide what it does not export.
+                    if (entry.isReadable() && !entry.name().equals("module-info")) {
                         offer(entry.name(), entry.readable());
                     }
                 }
@@ -355,13 +386,15 @@ public final class CompileService {
         }
 
         @Override
-        public Iterable<JavaFileObject> list(Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
+        public Iterable<JavaFileObject> list(Location location, String wanted, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
             if (location != StandardLocation.CLASS_PATH) {
-                return location == StandardLocation.SOURCE_PATH ? List.of() : super.list(location, packageName, kinds, recurse);
+                return location == StandardLocation.SOURCE_PATH ? List.of() : super.list(location, wanted, kinds, recurse);
             }
             if (!kinds.contains(JavaFileObject.Kind.CLASS)) {
                 return List.of();
             }
+            // The Eclipse compiler asks for a/b, although the interface says a.b.
+            String packageName = wanted.replace('/', '.');
             List<JavaFileObject> found = new ArrayList<>();
             packages.getOrDefault(packageName, Map.of()).forEach((name, bytes) -> found.add(new ClassFile(name, readable(bytes))));
             if (recurse) {
