@@ -4,13 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import com.google.gson.JsonObject;
 import dev.deadbean.Guides;
@@ -334,6 +338,21 @@ class WorkbenchTest {
         assertFalse(dark.equals(Driver.get(() -> license.java().area.editor().getBackground())));
         assertEquals("light", driver.app.settings().get("ui.theme", ""));
         Driver.run(() -> bench.switchTheme());
+    }
+
+    /** Without the plugin there would be nothing but resources to see, and no hint why. */
+    @Test
+    void androidAppsLeadToTheirPlugin() throws Exception {
+        Path app = folder.resolve("app.apk");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(app))) {
+            zip.putNextEntry(new ZipEntry("classes.dex"));
+            zip.write("dex\n035\0".getBytes(StandardCharsets.ISO_8859_1));
+        }
+        driver.open(app);
+        Driver.await("the plugin is offered", () -> driver.messages.stream().anyMatch(message -> message.startsWith("android: This is an Android app")));
+        assertTrue(driver.app.active().primary().notes().toString().contains("deadbean plugin install android"));
+        assertTrue(assertThrows(IOException.class, () -> driver.app.open(Files.write(folder.resolve("a.dex"), "dex\n035\0 and more".getBytes(StandardCharsets.ISO_8859_1)), Work.NONE))
+                .getMessage().contains("deadbean plugin install android"));
     }
 
     @Test
