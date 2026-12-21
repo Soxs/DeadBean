@@ -156,7 +156,7 @@ fun registerPackage(name: String, type: String) = tasks.register<Exec>(name) {
         }
         if (system.isLinux) {
             args("--linux-shortcut", "--linux-menu-group", "Development", "--linux-app-category", "devel")
-            args("--linux-deb-maintainer", "Soxs@users.noreply.github.com")
+            args("--linux-deb-maintainer", "Soxs@users.noreply.github.com", "--resource-dir", packaging.dir("linux").asFile.path)
         }
     }
 }

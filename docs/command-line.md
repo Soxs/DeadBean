@@ -13,11 +13,11 @@ changes the file you give it, and none replaces an existing file without `--forc
 |---|---|
 | Windows installer | `%LOCALAPPDATA%\DeadBean\deadbean-cli.exe` |
 | macOS disk image | `/Applications/DeadBean.app/Contents/MacOS/DeadBean` |
-| Linux package | `/opt/deadbean/bin/deadbean` |
+| Linux package | `deadbean` |
 | Zip | `bin/deadbean`, or `bin\deadbean.bat` on Windows |
 | Jar | `java -jar deadbean.jar` |
 
-The installers do not change your `PATH`. Add the folder to it, or define an alias, to write just `deadbean`.
+To write just `deadbean` on the other systems, too, add the folder to your `PATH` or define an alias.
 
 ## Looking
 

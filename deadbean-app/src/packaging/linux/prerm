@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs before the Debian package is removed or replaced. jpackage fills in the words in capital letters.
+package_type=deb
+DESKTOP_SCRIPTS
+
+{
+    :
+DESKTOP_COMMANDS_UNINSTALL
+} >/dev/null 2>&1
+if [ "$(readlink /usr/bin/deadbean)" = /opt/deadbean/bin/deadbean ]; then
+    rm -f /usr/bin/deadbean
+fi
+
+exit 0

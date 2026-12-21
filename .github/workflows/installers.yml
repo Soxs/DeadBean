@@ -60,7 +60,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ./dist/*.deb
-          xvfb-run --auto-servernum .github/smoke-test.sh /opt/deadbean/bin/deadbean
+          xvfb-run --auto-servernum .github/smoke-test.sh deadbean
+          sudo apt-get remove -y deadbean
+          ! command -v deadbean
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.system }}

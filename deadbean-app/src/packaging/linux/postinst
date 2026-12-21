@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs after the Debian package was installed. jpackage fills in the words in capital letters.
+package_type=deb
+
+if [ "$1" = configure ]; then
+    # Servers and WSL have no menu and no file types, which is no reason to give up.
+    {
+        :
+DESKTOP_COMMANDS_INSTALL
+    } >/dev/null 2>&1
+    ln -sf /opt/deadbean/bin/deadbean /usr/bin/deadbean
+fi
+
+exit 0
